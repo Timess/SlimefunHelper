@@ -34,8 +34,8 @@ import me.matl114.managers.config.FlagRef;
 import me.matl114.managers.config.NBTRef;
 import me.matl114.utils.ChatUtils;
 import me.matl114.utils.ColorUtils;
-import me.matl114.utils.CommonUtils;
-import me.matl114.utils.RenderUtils;
+import me.matl114.hacks.utils.CommonUtils;
+import me.matl114.hacks.utils.RenderUtils;
 import me.matl114.utils.collections.MutableEntry;
 import me.matl114.utils.render.RenderCollector;
 import me.matl114.utils.world.ContainerPosition;
@@ -104,7 +104,7 @@ public class ChestESP extends BaseModule {
     public void registerAll() {
         super.registerAll();
         registerListener(RenderListener.getBlockEntityRenderListener(), this::onBlockEntityRender);
-        registerListener(Listener.getPostGameTick(), this::onSwapRenderContent);
+        registerListener(Listener.getPostTick(), this::onSwapRenderContent);
         registerListener(RenderListener.getRender2DEvent(), this::onRender2D);
         registerListener(RenderListener.getRender3DEvent(), this::onRender);
         registerListener(Listener.getPostOpenHandledScreen(), this::onOpenHandledScreen);
