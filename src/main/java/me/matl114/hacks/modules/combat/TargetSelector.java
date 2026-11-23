@@ -41,6 +41,7 @@ import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.mob.EndermanEntity;
 import net.minecraft.entity.mob.ShulkerEntity;
 import net.minecraft.entity.mob.ZombifiedPiglinEntity;
+import net.minecraft.entity.passive.WolfEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.scoreboard.Team;
@@ -480,14 +481,11 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
         return true;
     }
 
-    private boolean passHostileCheck(Entity e) {
+    private boolean passHostileCheck(Entity entity) {
         if (hostile.get()) {
-            if (e instanceof EndermanEntity enderman && !enderman.isAngry()) return false;
-            if (e instanceof ZombifiedPiglinEntity piglin) {
-                long time = piglin.getAngerEndTime();
-                long currentTime = e.getEntityWorld().getTime();
-                return currentTime < time;
-            }
+            if (entity instanceof EndermanEntity enderman && !enderman.isAngry()) return false;
+            if (entity instanceof ZombifiedPiglinEntity piglin && !piglin.isAttacking()) return false;
+            if (entity instanceof WolfEntity wolf && !wolf.isAttacking()) return false;
         }
 
         return true;
