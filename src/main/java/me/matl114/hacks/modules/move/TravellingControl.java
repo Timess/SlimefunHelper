@@ -185,6 +185,12 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
     public FlagRef clearTargetWhenExit =
             flagBuilder(travellingControl.add("clear-target-when-exit")).build();
 
+    public FlagRef yaw0 = flagBuilder(travellingControl.add("yaw0")).build();
+    public IntRef yaw0tick = builder(travellingControl.add("yaw0tick"), IntRef.TYPE)
+            .defaultValue(20)
+            .validator(Configs.INT_POSITIVE)
+            .build();
+
     @Override
     public void applyPreTickModify(Event<LegalMovementManager> movementManagerEvent) {
         if (travelTask != null
@@ -262,10 +268,39 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
         currentReconfiguration = true;
     }
 
+
+    private int tickCounter = 0;
+    private static final float STEP = 0.1f;
+
     private void onTick(Event<Void> event) {
         if (currentReconfiguration && mc.player != null) {
             currentReconfiguration = false;
         }
+
+        if (yaw0.get() && mc.player != null) {
+            do {
+                float lastYaw = PlayerStateManager.INSTANCE.lastYaw;
+                float delta;
+                if (lastYaw > 0f) {
+                    delta = -STEP; // 正角度 → 减小
+                } else if (lastYaw < 0f) {
+                    delta = STEP; // 负角度 → 增大
+                } else {
+                    break; // 已为 0，无需调整
+                }
+
+                if (++tickCounter < yaw0tick.get()) break;
+                tickCounter = 0;
+
+                if (Math.abs(lastYaw) < STEP) {
+                    delta = -lastYaw; // 直接归零
+                }
+
+                PlayerStateManager.setPlayerYawSafe(mc.player, lastYaw + delta);
+            } while (false);
+        }
+
+
         if (travelTask != null) {
             if (checkState(travelTask)) {
                 return;
