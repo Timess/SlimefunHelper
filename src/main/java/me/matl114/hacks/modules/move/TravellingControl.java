@@ -309,7 +309,6 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
         currentReconfiguration = true;
     }
 
-
     private int tickCounter = 0;
     private static final float STEP = 0.1f;
 
@@ -340,7 +339,6 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
                 PlayerStateManager.setPlayerYawSafe(mc.player, lastYaw + delta);
             } while (false);
         }
-
 
         if (travelTask != null) {
             if (checkState(travelTask)) {
