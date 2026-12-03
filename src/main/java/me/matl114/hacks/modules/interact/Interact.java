@@ -4,7 +4,7 @@ import com.google.common.base.Preconditions;
 import com.google.common.collect.Streams;
 import java.util.*;
 import javax.annotation.Nullable;
-import me.matl114.accessors.access.ClientPlayerAccess;
+import me.matl114.accessors.hacks.PlayerNoFallStatusAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.RenderListener;
@@ -25,8 +25,11 @@ import me.matl114.hacks.utils.InteractUtils;
 import me.matl114.hacks.utils.RaycastUtils;
 import me.matl114.hacks.utils.RenderUtils;
 import me.matl114.hacks.utils.config.*;
+import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
 import me.matl114.hacks.utils.enums.LegalTargetingMode;
+import me.matl114.hacks.utils.interact.InteractionQueue;
+import me.matl114.hacks.utils.player.InteractResult;
 import me.matl114.hacks.utils.render.RenderCollectors;
 import me.matl114.managers.Configs;
 import me.matl114.managers.Tasks;
@@ -68,6 +71,10 @@ public class Interact extends BaseModule {
         super("Interact");
         bindFlag(enable);
         INSTANCE = this;
+    }
+
+    public InteractionQueue createInteractQueue(Hand hand, GhostHandMode ghostHandMode) {
+        return new InteractionQueue(hand, ghostHandMode, blockAirPlace.get(), blockMode.get(), swingHandBlock.get());
     }
 
     public final ModulePath root = makePath(Configs.INTERACT_CONFIG, "interact-arua.interact");
@@ -199,26 +206,26 @@ public class Interact extends BaseModule {
     }
 
     private boolean canInteract(BlockPos bp, double extra) {
-        BlockState state = mc.world.getBlockState(bp);
-        if (!state.isAir() && !state.isLiquid() && blockWhiteList.get().test(state.getBlock())) {
-            if (!(extra > 0
-                    ? InteractExtra.INSTANCE.isWithinInteractRange(
-                            mc.player.getPos(), bp, InteractExtra.INSTANCE.getBlockReachDistance() + extra)
-                    : InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), bp))) {
-                return false;
-            }
-            if (blockOnlyInteractable.get()
-                    && !InteractUtils.isInteractOnBlockAcceptable(
-                            mc.world, mc.player, bp, state, mc.player.getStackInHand(Hand.MAIN_HAND))) {
-                return false;
-            }
-            if (blockOnlyHandNotPlace.get()
-                    && mc.player.getStackInHand(Hand.MAIN_HAND).getItem() instanceof BlockItem) {
-                return false;
-            }
-            return true;
+        if (!(extra > 0
+                ? InteractExtra.INSTANCE.isWithinInteractRange(
+                        mc.player.getPos(), bp, InteractExtra.INSTANCE.getBlockReachDistance() + extra)
+                : InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), bp))) {
+            return false;
         }
-        return false;
+        BlockState state = mc.world.getBlockState(bp);
+        if (state.isAir() || state.isLiquid() || !blockWhiteList.get().test(state.getBlock())) {
+            return false;
+        }
+        if (blockOnlyInteractable.get()
+                && !InteractUtils.isInteractOnBlockAcceptable(
+                        mc.world, mc.player, bp, state, mc.player.getStackInHand(Hand.MAIN_HAND))) {
+            return false;
+        }
+        if (blockOnlyHandNotPlace.get()
+                && mc.player.getStackInHand(Hand.MAIN_HAND).getItem() instanceof BlockItem) {
+            return false;
+        }
+        return true;
     }
 
     public BlockPos searchInteractableBlock() {
@@ -315,7 +322,7 @@ public class Interact extends BaseModule {
                             hitResult.cancel();
                         } else if (currentInteractTarget instanceof BlockHitResult hit
                                 && hit.getType() == HitResult.Type.BLOCK
-                                && interactBlock(hit)) {
+                                && interactBlock(hit).isFinished()) {
                             hitResult.cancel();
                         }
                     }
@@ -350,7 +357,7 @@ public class Interact extends BaseModule {
             case MOVEMENT_POST -> processDelayMovementInteract(target, false);
             case LEGACY_SLIENT_ROT -> processLegacySnapInteract(target);
             case NONE -> {
-                InteractionTasks.interactEntity(mc.player, target, Hand.MAIN_HAND, swingHandEntity.get());
+                InteractionTasks.interactEntity(mc.player, target, swingHandEntity.get());
                 yield true;
             }
         };
@@ -365,7 +372,7 @@ public class Interact extends BaseModule {
                 target,
                 interactRange);
         if (canDirectlyHit) {
-            InteractionTasks.interactEntity(mc.player, target, Hand.MAIN_HAND, swingHandEntity.get());
+            InteractionTasks.interactEntity(mc.player, target, swingHandEntity.get());
             return true;
         }
 
@@ -384,7 +391,7 @@ public class Interact extends BaseModule {
         }
 
         if (interactBeforeMovement) {
-            InteractionTasks.interactEntity(mc.player, target, Hand.MAIN_HAND, swingHandEntity.get());
+            InteractionTasks.interactEntity(mc.player, target, swingHandEntity.get());
         }
 
         Vec3d precomputedTeleportTarget = teleportTarget;
@@ -411,7 +418,7 @@ public class Interact extends BaseModule {
                 .postTickTask(() -> {
                     ClientPlayerEntity player = mc.player;
                     if (distancePassInteract[0] && !interactBeforeMovement) {
-                        InteractionTasks.interactEntity(player, target, Hand.MAIN_HAND, swingHandEntity.get());
+                        InteractionTasks.interactEntity(player, target, swingHandEntity.get());
                     }
                     if (teleportedPosition[0] != null) {
                         Vec3d movementDelta = player.getPos().subtract(teleportedPosition[0]);
@@ -436,7 +443,7 @@ public class Interact extends BaseModule {
         if (canDirectlyHit) {
             // already actioned in caller
             // may not actioned in caller, fix it
-            InteractionTasks.interactEntity(mc.player, target, Hand.MAIN_HAND, swingHandEntity.get());
+            InteractionTasks.interactEntity(mc.player, target, swingHandEntity.get());
             return true;
         }
         Vec3d vec3d = mc.player.getPos();
@@ -479,7 +486,7 @@ public class Interact extends BaseModule {
             Vec3d cacheDirection = attackOffsetted.subtract(predictedEyePos).normalize();
             // mace
             LegacySnapRotManager.INSTANCE.snapAt(cacheDirection, false);
-            InteractionTasks.interactEntity(mc.player, target, Hand.MAIN_HAND, swingHandEntity.get());
+            InteractionTasks.interactEntity(mc.player, target, swingHandEntity.get());
         }
         return true;
     }
@@ -544,7 +551,7 @@ public class Interact extends BaseModule {
                 actionBundles.get(i).run();
             }
             // processDuplicateAttack(player, target, moveInfos, movingContext, maceAttack);
-            InteractionTasks.interactEntity(player, target, Hand.MAIN_HAND, swingHandEntity.get());
+            InteractionTasks.interactEntity(player, target, swingHandEntity.get());
             for (int i = movingToBundleCnt; i < actionBundles.size(); ++i) {
                 if (actionBundles.get(i).success) {
                     actionBundles.get(i).run();
@@ -581,7 +588,7 @@ public class Interact extends BaseModule {
                 }
                 // calculate max deltaY
                 if (Math.abs(maxY - minY) > player.getAttributeValue(EntityAttributes.SAFE_FALL_DISTANCE) - 1) {
-                    ClientPlayerAccess.of((ClientPlayerEntity) player).setForceNoFall(true);
+                    PlayerNoFallStatusAccess.of((ClientPlayerEntity) player).setForceNoFall(true);
                     // in case that resync packet cause OnGround falldamage
                     player.setOnGround(false);
                 }
@@ -649,20 +656,28 @@ public class Interact extends BaseModule {
 
     @ApiMethod
     public boolean placeBlock(BlockPos pos) {
-        FlagEntry<BlockHitResult> hitResult = InteractionTasks.getPlaceSupportingResult(
-                pos, blockAirPlace.get(), !blockMode.get().isLegal());
-        if (InteractUtils.canInteractAndPlace(mc.player, hitResult)) {
-            return interactBlock(hitResult.val());
-        } else return false;
+        return placeBlock(pos, Hand.MAIN_HAND);
     }
 
     @ApiMethod
-    public boolean placeBlockStrict(BlockPos pos, BlockState state) {
+    public boolean placeBlock(BlockPos pos, Hand hand) {
         FlagEntry<BlockHitResult> hitResult = InteractionTasks.getPlaceSupportingResult(
                 pos, blockAirPlace.get(), !blockMode.get().isLegal());
         if (InteractUtils.canInteractAndPlace(mc.player, hitResult)) {
-            return interactBlock(hitResult.val(), state);
+            return interactBlock(hitResult.val(), hand).isFinished();
         } else return false;
+    }
+
+    public InteractResult placeBlockStrict(BlockPos pos, BlockState state) {
+        return placeBlockStrict(pos, state, Hand.MAIN_HAND);
+    }
+
+    public InteractResult placeBlockStrict(BlockPos pos, BlockState state, Hand hand) {
+        FlagEntry<BlockHitResult> hitResult = InteractionTasks.getPlaceSupportingResult(
+                pos, blockAirPlace.get(), !blockMode.get().isLegal());
+        if (InteractUtils.canInteractAndPlace(mc.player, hitResult)) {
+            return interactBlockResult(hitResult.val(), state, hand);
+        } else return InteractResult.UNREACHABLE_STATE;
     }
 
     @ApiMethod
@@ -687,17 +702,35 @@ public class Interact extends BaseModule {
                 !blockMode.get().isLegal());
     }
 
-    @ApiMethod
-    public boolean interactBlock(BlockPos pos) {
-        return interactBlock(InteractionTasks.createHitResult(pos, mc.player.getPos()));
+    public InteractResult interactBlock(BlockPos pos) {
+        return interactBlock(pos, Hand.MAIN_HAND);
     }
 
-    @ApiMethod
-    public boolean interactBlock(BlockHitResult hitResult) {
-        return interactBlock(hitResult, null);
+    public InteractResult interactBlock(BlockPos pos, Hand hand) {
+        return interactBlock(InteractionTasks.createHitResult(pos, mc.player.getPos()), hand);
     }
 
-    private boolean interactBlock(BlockHitResult hitResult, @Nullable BlockState targetState) {
+    public InteractResult interactBlock(BlockHitResult hitResult) {
+        return interactBlock(hitResult, Hand.MAIN_HAND);
+    }
+
+    public InteractResult interactBlock(BlockHitResult hitResult, Hand hand) {
+        return interactBlockResult(hitResult, null, hand);
+    }
+
+    /**
+     * Interact with a placing hit result, allowing yaw deceive placement for {@code targetState}.
+     * The held item must already be the item to place.
+     */
+    public InteractResult interactPlaceBlock(BlockHitResult hitResult, @Nullable BlockState targetState) {
+        return interactPlaceBlock(hitResult, targetState, Hand.MAIN_HAND);
+    }
+
+    public InteractResult interactPlaceBlock(BlockHitResult hitResult, @Nullable BlockState targetState, Hand hand) {
+        return interactBlockResult(hitResult, targetState, hand);
+    }
+
+    private InteractResult interactBlockResult(BlockHitResult hitResult, @Nullable BlockState targetState, Hand hand) {
         boolean isWithinDistance =
                 InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), hitResult.getBlockPos());
         boolean canDirectlyHit = RaycastUtils.canRaycastHit(
@@ -710,34 +743,37 @@ public class Interact extends BaseModule {
         if (deceive) {
             if (!canDirectlyHit && blockMode.get() == LegalInteractMode.NONE && canUseTp() && !isWithinDistance) {
                 return TpInteract.INSTANCE.tpAndInteractBlock(
-                        hitResult,
-                        Hand.MAIN_HAND,
-                        swingHandBlock.get(),
-                        () -> BlockRotate.INSTANCE.handleYawDeceivePlace(
-                                blockMode.get(), hitResult, Hand.MAIN_HAND, targetState, swingHandBlock.get()));
+                                hitResult, hand, swingHandBlock.get(), () -> BlockRotate.INSTANCE
+                                        .handleYawDeceivePlace(
+                                                blockMode.get(), hitResult, hand, targetState, swingHandBlock.get())
+                                        .isFinished())
+                        ? InteractResult.SUCCESS
+                        : InteractResult.OUT_OF_RANGE;
             }
-            if (!canDirectlyHit && !isWithinDistance && blockMode.get() != LegalInteractMode.NONE) return false;
+            if (!canDirectlyHit && !isWithinDistance && blockMode.get() != LegalInteractMode.NONE)
+                return InteractResult.OUT_OF_RANGE;
             return BlockRotate.INSTANCE.handleYawDeceivePlace(
-                    blockMode.get(), hitResult, Hand.MAIN_HAND, targetState, swingHandBlock.get());
+                    blockMode.get(), hitResult, hand, targetState, swingHandBlock.get());
         }
         if (canDirectlyHit) {
-            InteractionTasks.interactBlock(Hand.MAIN_HAND, hitResult, swingHandBlock.get());
-            return true;
+            InteractionTasks.interactBlock(hand, hitResult, swingHandBlock.get());
+            return InteractResult.SUCCESS;
         }
         switch (blockMode.get()) {
             case NONE -> {
                 if (canUseTp() && !isWithinDistance) {
-                    return TpInteract.INSTANCE.tpAndInteractBlock(hitResult, Hand.MAIN_HAND, swingHandBlock.get());
+                    return TpInteract.INSTANCE.tpAndInteractBlock(hitResult, hand, swingHandBlock.get())
+                            ? InteractResult.SUCCESS
+                            : InteractResult.OUT_OF_RANGE;
                 }
-                InteractionTasks.interactBlock(Hand.MAIN_HAND, hitResult, swingHandBlock.get());
-                return true;
+                InteractionTasks.interactBlock(hand, hitResult, swingHandBlock.get());
+                return InteractResult.SUCCESS;
             }
             default -> {
                 if (isWithinDistance) {
-                    return InteractionTasks.handlePlaceMode(
-                            blockMode.get(), hitResult, Hand.MAIN_HAND, swingHandBlock.get());
+                    return InteractionTasks.handlePlaceMode(blockMode.get(), hitResult, hand, swingHandBlock.get());
                 }
-                return false;
+                return InteractResult.OUT_OF_RANGE;
             }
         }
     }

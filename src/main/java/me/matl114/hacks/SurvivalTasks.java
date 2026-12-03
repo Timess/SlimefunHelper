@@ -40,13 +40,19 @@ public class SurvivalTasks {
     private static AutoLibrarian autoLibrarian;
 
     @Getter
-    private static AutoEnchant autoEnchant;
+    private static EnchantHelper enchantHelper;
 
     @Getter
     private static AutoBreed autoBreed;
 
     @Getter
     private static AutoFarm autoFarm;
+
+    @Getter
+    private static BatchMiner batchMiner;
+
+    @Getter
+    private static InfMiner infMiner;
 
     @Getter
     private static AutoTrade autoTrade;
@@ -76,6 +82,9 @@ public class SurvivalTasks {
     private static BaritoneFix baritoneFix;
 
     @Getter
+    private static ElytraReplenish elytraReplenish;
+
+    @Getter
     public static XaeroHelper xaeroHelper;
 
     @Getter
@@ -91,9 +100,11 @@ public class SurvivalTasks {
         antiAXray = new AntiAXray().register(m);
         seedOre = new SeedOre().register(m);
         autoLibrarian = new AutoLibrarian().register(m);
-        autoEnchant = new AutoEnchant().register(m);
+        enchantHelper = new EnchantHelper().register(m);
         autoBreed = new AutoBreed().register(m);
         autoFarm = new AutoFarm().register(m);
+        batchMiner = new BatchMiner().register(m);
+        infMiner = new InfMiner().register(m);
         autoTrade = new AutoTrade().register(m);
         pearlBot = new PearlBot().register(m);
         walkControl = new WalkControl().register(m);
@@ -103,6 +114,7 @@ public class SurvivalTasks {
         featureLabel = new FeatureLabel().register(m);
         pathManager = new PathManager().register(m);
         baritoneFix = new BaritoneFix().register(m);
+        elytraReplenish = new ElytraReplenish().register(m);
         xaeroHelper = new XaeroHelper().register(m);
         xaeroMapScanner = new XaeroMapScanner().register(m);
     }

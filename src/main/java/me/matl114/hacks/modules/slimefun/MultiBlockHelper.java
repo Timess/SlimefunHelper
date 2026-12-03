@@ -30,7 +30,6 @@ import me.matl114.managers.Tasks;
 import me.matl114.managers.config.EnumRef;
 import me.matl114.managers.config.FlagRef;
 import me.matl114.managers.config.IntRef;
-import me.matl114.utils.Debug;
 import me.matl114.utils.collections.MetaData;
 import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
@@ -42,8 +41,6 @@ import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.network.packet.c2s.play.PlayerInteractBlockC2SPacket;
 import net.minecraft.network.packet.c2s.play.PlayerInteractItemC2SPacket;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
@@ -104,7 +101,7 @@ public class MultiBlockHelper extends BaseModule {
             long currentMs = System.currentTimeMillis();
             if (currentMs > (lastAutoTick + (null == mc.currentScreen ? 2 : 1) * 300)) {
                 if (mc.player != null && mc.player.isSneaking()) {
-                    Debug.chat(Text.literal("[自动多方块] 检测到长按下蹲,清除全部的执行中多方块"));
+                    logI18NSub("自动多方块", "message.module.multi-block-helper.auto.clear-on-sneak");
                     clearMultiBlockExecuteTasks();
                 } else {
                     lastAutoTick = currentMs;
@@ -117,7 +114,7 @@ public class MultiBlockHelper extends BaseModule {
                             onMultiBlockExecute(holder.castHandled(), true, false);
                         }
                     } else {
-                        Debug.chat(Text.literal("[自动多方块] 当前执行的界面并没有位置记录,已自动移除"));
+                        logI18NSub("自动多方块", "message.module.multi-block-helper.auto.missing-position-removed");
                         screens.remove(cursorIndex);
                         executeCursor -= 1;
                     }
@@ -184,8 +181,9 @@ public class MultiBlockHelper extends BaseModule {
                 .findFirst();
         if (first.isEmpty()) return;
         if (lastChatTimestamp + 5 * 20 < Tasks.getTick()) {
-            Debug.chat(
-                    Text.literal("[MBHelper] Interacting with multiblock: ").formatted(Formatting.RED),
+            logI18NSub(
+                    "MBHelper",
+                    "message.module.multi-block-helper.interacting",
                     first.get().id());
             lastChatTimestamp = Tasks.getTick();
         }
@@ -214,7 +212,7 @@ public class MultiBlockHelper extends BaseModule {
                     case DELAY_MOVEMENT, MOVEMENT_POST -> clickDelayMovement(result, pitchYaw, rateLimit);
                 }
             } else {
-                Debug.chat(Text.literal("[AC] 你点的太快了,可能无法通过反作弊"));
+                logI18NSub("AC", "message.module.multi-block-helper.click-too-fast");
             }
         } else {
             for (int i = 0; i < rateLimit; ++i) {
@@ -302,7 +300,7 @@ public class MultiBlockHelper extends BaseModule {
         BlockPos pos = tile.getPos();
         Block block = tile.getBlockType();
         if (pos.toCenterPos().squaredDistanceTo(mc.player.getPos()) > 50) {
-            Debug.chat(Text.literal("[多方块执行] 你离着自动执行的多方块太远了,已关闭自动执行"));
+            logI18NSub("多方块执行", "message.module.multi-block-helper.too-far-disabled");
             toggleMultiBlockAutoExecuteState(tile, false);
             return;
         }
@@ -335,14 +333,13 @@ public class MultiBlockHelper extends BaseModule {
             }
         }
         if (!find) {
-            Debug.chat(Text.literal("[多方块执行] 多方块结构与已记录的多方块无法匹配").formatted(Formatting.RED));
+            logI18NSub("多方块执行", "message.module.multi-block-helper.structure-mismatch");
             toggleMultiBlockAutoExecuteState(tile, false);
         }
     }
 
     public void clearMultiBlockExecuteTasks() {
-        Debug.chat(
-                Text.literal("[自动多方块] 已清除 %d 个执行中多方块".formatted(screens.size())).formatted(Formatting.GREEN));
+        logI18NSub("自动多方块", "message.module.multi-block-helper.auto.cleared-count", screens.size());
         screens.clear();
         executeCursor = 0;
     }
@@ -353,15 +350,14 @@ public class MultiBlockHelper extends BaseModule {
 
     public void toggleMultiBlockAutoExecuteState(TileInventory screen, boolean val) {
         if (screen.isVirtual()) {
-            Debug.chat(Text.literal("[自动多方块] 找不到该屏幕对应的方块位置"));
+            logI18NSub("自动多方块", "message.module.multi-block-helper.auto.no-block-position");
         } else {
             BlockPos pos = screen.getPos();
             screens.removeIf(i -> Objects.equals(i.getFirst(), pos));
             if (val) {
                 screens.add(Pair.of(pos, screen));
             }
-            Debug.chat(Text.literal("[自动多方块] 已切换该屏幕的自动执行状态,目前有 %d 个自动执行中(长按下蹲以全部关闭)".formatted(screens.size()))
-                    .formatted(Formatting.GREEN));
+            logI18NSub("自动多方块", "message.module.multi-block-helper.auto.toggled-state-count", screens.size());
         }
     }
 

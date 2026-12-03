@@ -11,8 +11,27 @@ loom {
 version = "${project.mod_version}"
 group = project.maven_group
 
+def branchName = System.getenv('GITHUB_HEAD_REF') ?: System.getenv('GITHUB_REF_NAME') ?: System.getenv('BRANCH_NAME')
+if (!branchName) {
+	try {
+		def gitProcess = new ProcessBuilder('git', 'branch', '--show-current')
+				.directory(rootProject.projectDir)
+				.redirectErrorStream(true)
+				.start()
+		def gitOutput = gitProcess.inputStream.getText('UTF-8').trim()
+		if (gitProcess.waitFor() == 0) {
+			branchName = gitOutput
+		}
+	} catch (Exception ignored) {
+	}
+}
+if (!branchName) {
+	branchName = 'unofficial'
+}
+def safeBranchName = branchName.replaceAll('[^A-Za-z0-9._-]', '-')
+
 base {
-	archivesName = "${project.archives_base_name}-${project.minecraft_version}"
+	archivesName = "${project.archives_base_name}-${safeBranchName}"
 }
 
 repositories {
@@ -177,7 +196,8 @@ jar {
 
 }
 tasks.named("runClient", JavaExec) {
-	jvmArgs("-XX:+AllowEnhancedClassRedefinition", "-XX:-OmitStackTraceInFastThrow"
+	jvmArgs("-XX:+AllowEnhancedClassRedefinition",
+			"-XX:+IgnoreUnrecognizedVMOptions"
 			, "-Dmixin.debug.export=true"
 			, "-Xmx6G", "-Xms3G"
 	)

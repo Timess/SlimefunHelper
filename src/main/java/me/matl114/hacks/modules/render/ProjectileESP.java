@@ -159,14 +159,13 @@ public class ProjectileESP extends BaseModule {
                 // cal direction
                 Vector2d playerLookat = EntityUtils.getEntityLookXZ(mc.player);
                 boolean front = planeVec.dot(playerLookat) > 0;
-                Debug.chat(
+                INSTANCE.logI18N(
+                        "message.module.projectile-esp.fireball-trace",
                         type.getName(),
-                        "trace:",
                         Text.literal("%.2f".formatted(minDist)).formatted(Formatting.RED),
-                        (front ? Text.literal("in front of") : Text.literal("at back of")).formatted(Formatting.GREEN),
-                        "you");
+                        (front ? Text.literal("你前方") : Text.literal("你后方")).formatted(Formatting.GREEN));
             } else {
-                Debug.chat("Fireball trace update: not towards you");
+                INSTANCE.logI18N("message.module.projectile-esp.fireball-not-towards-player");
             }
         } else {
             // Debug.info("null player");
@@ -205,13 +204,12 @@ public class ProjectileESP extends BaseModule {
                 // cal direction
                 Vector2d playerLookat = EntityUtils.getEntityLookXZ(mc.player);
                 boolean front = planeVec.dot(playerLookat) > 0;
-                Debug.chat(
-                        "Arrow trace update:",
+                INSTANCE.logI18N(
+                        "message.module.projectile-esp.arrow-trace",
                         Text.literal("%.2f".formatted(minDist)).formatted(Formatting.RED),
-                        (front ? Text.literal("in front of") : Text.literal("at back of")).formatted(Formatting.GREEN),
-                        "you");
+                        (front ? Text.literal("你前方") : Text.literal("你后方")).formatted(Formatting.GREEN));
             } else {
-                Debug.chat("Arrow trace update: not towards you");
+                INSTANCE.logI18N("message.module.projectile-esp.arrow-not-towards-player");
             }
         } else {
             // Debug.info("null player");

@@ -43,7 +43,6 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.math.Vec3i;
 
 public class AnchorAura extends BaseModule {
     private static final float ANCHOR_POWER = 5.0F;
@@ -77,12 +76,6 @@ public class AnchorAura extends BaseModule {
     public final IntRef range = intBuilder(root.add("range"))
             .defaultValue(10)
             .validator(Configs.intRange(0, 100))
-            .build();
-    private List<Vec3i> interactRangeBlocks = new ArrayList<>();
-    public final DoubleRef interactRange = doubleBuilder(root.add("interact-range"))
-            .defaultValue(4.5)
-            .validator(Configs.doubleRange(0.0D, 100))
-            .updateListener(s -> interactRangeBlocks = MathUtils.create3DPointListAroundPlayer(s))
             .build();
 
     public final IntRef delay = intBuilder(root.add("delay"))
@@ -283,14 +276,12 @@ public class AnchorAura extends BaseModule {
                 iter.remove();
             }
         }
-        BlockPos playerPos = mc.player.getBlockPos();
-        for (var blocks : interactRangeBlocks) {
-            BlockPos testPos = playerPos.add(blocks);
-            BlockState state = mc.world.getBlockState(testPos);
+        for (var testPos : InteractExtra.INSTANCE.getCurrentInteractBlocksAround(mc.player.getPos())) {
+            BlockState state;
 
-            if (state.getBlock() instanceof RespawnAnchorBlock
-                    && !trackedAnchorPositions.containsKey(testPos)
-                    && InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), testPos)) {
+            if (InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), testPos)
+                    && (state = mc.world.getBlockState(testPos)).getBlock() instanceof RespawnAnchorBlock
+                    && !trackedAnchorPositions.containsKey(testPos)) {
                 Map<PlayerEntity, Double> damageMap = calculateAnchorDamage(testPos, predictedBoxes, true);
                 if (isSuitableExplodePos(testPos, damageMap)) {
                     trackedAnchorPositions.put(
@@ -436,8 +427,9 @@ public class AnchorAura extends BaseModule {
                 if (callback == null) {
                     return interactCount;
                 }
-                boolean completed =
-                        InteractionTasks.handlePlaceMode(mode.get(), hitResult, Hand.MAIN_HAND, swingHand.get());
+                boolean completed = InteractionTasks.handlePlaceMode(
+                                mode.get(), hitResult, Hand.MAIN_HAND, swingHand.get())
+                        .isFinished();
                 interactCount++;
                 level = 1;
                 cache.powerLevel = level;
@@ -455,8 +447,9 @@ public class AnchorAura extends BaseModule {
                 if (callback == null) {
                     return interactCount;
                 }
-                boolean completed =
-                        InteractionTasks.handlePlaceMode(mode.get(), hitResult, Hand.MAIN_HAND, swingHand.get());
+                boolean completed = InteractionTasks.handlePlaceMode(
+                                mode.get(), hitResult, Hand.MAIN_HAND, swingHand.get())
+                        .isFinished();
                 interactCount++;
                 level = 0;
                 cache.powerLevel = level;
@@ -474,8 +467,9 @@ public class AnchorAura extends BaseModule {
                         return interactCount;
                     }
                     mc.world.setBlockState(targetPos, Blocks.AIR.getDefaultState());
-                    boolean anchorCompleted =
-                            InteractionTasks.handlePlaceMode(mode.get(), hitResult, Hand.MAIN_HAND, swingHand.get());
+                    boolean anchorCompleted = InteractionTasks.handlePlaceMode(
+                                    mode.get(), hitResult, Hand.MAIN_HAND, swingHand.get())
+                            .isFinished();
                     interactCount++;
                     InteractionTasks.finishInteractGhostHand(mode.get(), callback2);
                     if (!anchorCompleted) {
@@ -499,9 +493,7 @@ public class AnchorAura extends BaseModule {
         double bestOptionValue = (considerInvulnerability.get() && considerExistingDamage.get())
                 ? Math.max(maxExistingDamageValue, Double.NEGATIVE_INFINITY)
                 : Double.NEGATIVE_INFINITY;
-        BlockPos currentPos = mc.player.getBlockPos();
-        for (Vec3i delta : interactRangeBlocks) {
-            BlockPos pos = currentPos.add(delta);
+        for (BlockPos pos : InteractExtra.INSTANCE.getCurrentInteractBlocksAround(mc.player.getPos())) {
             if (!InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), pos)) {
                 continue;
             }
@@ -633,7 +625,8 @@ public class AnchorAura extends BaseModule {
         if (!InteractionTasks.canHandleInteract(mode.get(), hitResult)) return false;
         var runnable = InvExtra.INSTANCE.swapItemToHand(entry.index(), false, ghostHand.get());
         if (runnable == null) return false;
-        boolean finished = InteractionTasks.handlePlaceMode(mode.get(), hitResult, Hand.MAIN_HAND, swingHand.get());
+        boolean finished = InteractionTasks.handlePlaceMode(mode.get(), hitResult, Hand.MAIN_HAND, swingHand.get())
+                .isFinished();
         InteractionTasks.finishInteractGhostHand(mode.get(), runnable);
         return finished;
     }
@@ -680,7 +673,8 @@ public class AnchorAura extends BaseModule {
         if (runnable == null) {
             return false;
         }
-        boolean completed = InteractionTasks.handlePlaceMode(mode.get(), hitResult, Hand.MAIN_HAND, swingHand.get());
+        boolean completed = InteractionTasks.handlePlaceMode(mode.get(), hitResult, Hand.MAIN_HAND, swingHand.get())
+                .isFinished();
         InteractionTasks.finishInteractGhostHand(mode.get(), runnable);
         return completed;
     }

@@ -156,7 +156,8 @@ public class AutoWeb extends BaseModule {
             return false;
         }
         boolean completed = InteractionTasks.handlePlaceMode(
-                mode.get(), hitResult, offhand.get() ? Hand.OFF_HAND : Hand.MAIN_HAND, swingHand.get());
+                        mode.get(), hitResult, offhand.get() ? Hand.OFF_HAND : Hand.MAIN_HAND, swingHand.get())
+                .isFinished();
         InteractionTasks.finishInteractGhostHand(mode.get(), callback);
         return completed;
     }

@@ -1,6 +1,7 @@
 package me.matl114.mixins.hack;
 
-import me.matl114.accessors.access.LivingEntityAccess;
+import me.matl114.accessors.events.LivingEntityAccess;
+import me.matl114.accessors.events.PlayerEntityAccess;
 import me.matl114.accessors.hacks.EntityInternalAccess;
 import me.matl114.accessors.hacks.PlayerInternalAccess;
 import me.matl114.hacks.modules.combat.CombatExtra;
@@ -22,7 +23,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Environment(EnvType.CLIENT)
 @Mixin(PlayerEntity.class)
 public abstract class PlayerEntityMixin extends LivingEntity
-        implements LivingEntityAccess<PlayerEntity>, EntityInternalAccess<PlayerEntity>, PlayerInternalAccess {
+        implements LivingEntityAccess<PlayerEntity>,
+                EntityInternalAccess<PlayerEntity>,
+                PlayerInternalAccess,
+                PlayerEntityAccess<PlayerEntity> {
     protected PlayerEntityMixin(EntityType<? extends LivingEntity> entityType, World world) {
         super(entityType, world);
     }

@@ -47,25 +47,33 @@ public class SlimefunGuide extends BaseModule {
         RecipeDatabase database = SlimefunTasks.getRecipeDatabase();
         database.enable.set(true);
         database.saveData.set(true);
-        Debug.chat("配方自动记录功能已开启,请使用ctrl+G打开Slimefun settings设置具体参数");
-        Debug.chat(Text.literal("注意: 在1.20.5以上的物品数据和1.20.4及以下不互通,如果你进入了via支持的服务器,请注意这一点!")
+        Debug.chat(Text.translatable("message.module.slimefun-guide.auto-record-enabled"));
+        Debug.chat(Text.translatable("message.module.slimefun-guide.version-compatibility-warning")
                 .formatted(Formatting.YELLOW));
     }
 
     private boolean reject = false;
 
     public void handleRejectEnable() {
-        Debug.chat("您仍旧可以继续使用GUIDE功能,在这次启动中该弹窗将不再弹出");
+        Debug.chat(Text.translatable("message.module.slimefun-guide.question-dismissed"));
         reject = true;
     }
 
-    private static final Text QUESTION_NOT_ENABLE = Text.literal("您当前并未启用配方记录功能,无法体验完整版GUIDE功能,请问您该如何选择?");
+    private static final Text QUESTION_NOT_ENABLE =
+            Text.translatable("widget.module.slimefun-guide.question-not-enabled");
     private final List<QuestionScreen.Solution> QUESTION_SOLUTIONS = List.of(
-            QuestionScreen.Solution.of(Text.literal("我已知晓该功能,一键启用"), this::handleAutoEnable),
-            QuestionScreen.Solution.of(Text.literal("我已知晓该功能,但不启用"), this::handleRejectEnable),
-            QuestionScreen.Solution.of(Text.literal("我已知晓该功能,一键启用"), this::handleAutoEnable),
-            QuestionScreen.Solution.of(Text.literal("我已知晓该功能,但不启用"), this::handleRejectEnable),
-            QuestionScreen.Solution.of(Text.literal("我已知晓该功能,一键启用"), this::handleAutoEnable));
+            QuestionScreen.Solution.of(
+                    Text.translatable("widget.module.slimefun-guide.enable-and-continue"), this::handleAutoEnable),
+            QuestionScreen.Solution.of(
+                    Text.translatable("widget.module.slimefun-guide.continue-without-enabling"),
+                    this::handleRejectEnable),
+            QuestionScreen.Solution.of(
+                    Text.translatable("widget.module.slimefun-guide.enable-and-continue"), this::handleAutoEnable),
+            QuestionScreen.Solution.of(
+                    Text.translatable("widget.module.slimefun-guide.continue-without-enabling"),
+                    this::handleRejectEnable),
+            QuestionScreen.Solution.of(
+                    Text.translatable("widget.module.slimefun-guide.enable-and-continue"), this::handleAutoEnable));
 
     public boolean handleNotEnable() {
         // 没有启用recipe或者没有启用
@@ -87,22 +95,25 @@ public class SlimefunGuide extends BaseModule {
     public void openCraftTypeMenu(RecipeDatabase.CraftingType type) {
         if (handleNotEnable()) return;
         SlimefunTasks.openOrSwitch(SlimefunEntryListScreen.recipeEntry(SlimefunTasks.getAllRecipes().values().stream()
-                .filter(i -> Objects.equals(i.rid(), type.id()))
+                .filter(i -> Objects.equals(i.recipeType(), type.id()))
                 .map(RecipeEntry.class::cast)
                 .toList()));
     }
 
-    private static final Text TITLE_ALL_ITEM = Text.literal("全部记录物品");
+    private static final Text TITLE_ALL_ITEM = Text.translatable("widget.module.slimefun-guide.all-recorded-items");
     public static final List<Text> TOOLTIPS_ITEM_RULE = List.of(
-            Text.literal("左键查看当前物品合成表"),
-            Text.literal("右键查看包含当前物品的合成表"),
-            Text.literal("Shift右键的时候会同时显示原版物品配方"),
-            Text.literal("中键的时候会尝试获取物品"));
-    private static final Text TITLE_ALL_TYPE = Text.literal("全部记录配方类型");
-    private static final Text TITLE_ALL_VANILLA = Text.literal("全部原版配方");
-    private static final Text TITLE_ALL_SAVED = Text.literal("全部保存物品");
-    public static final List<Text> TOOLTIPS_SAVED_RULE =
-            List.of(Text.literal("左键获得一组该物品(仅限创造)"), Text.literal("shift左键拷贝/give指令"), Text.literal("右键打开物品编辑器"));
+            Text.translatable("widget.module.slimefun-guide.tooltip.view-item-recipes"),
+            Text.translatable("widget.module.slimefun-guide.tooltip.view-recipes-containing-item"),
+            Text.translatable("widget.module.slimefun-guide.tooltip.show-vanilla-recipes"),
+            Text.translatable("widget.module.slimefun-guide.tooltip.get-item"));
+    private static final Text TITLE_ALL_TYPE =
+            Text.translatable("widget.module.slimefun-guide.all-recorded-recipe-types");
+    private static final Text TITLE_ALL_VANILLA = Text.translatable("widget.module.slimefun-guide.all-vanilla-recipes");
+    private static final Text TITLE_ALL_SAVED = Text.translatable("widget.module.slimefun-guide.all-saved-items");
+    public static final List<Text> TOOLTIPS_SAVED_RULE = List.of(
+            Text.translatable("widget.module.slimefun-guide.tooltip.get-item-stack-creative"),
+            Text.translatable("widget.module.slimefun-guide.tooltip.copy-give-command"),
+            Text.translatable("widget.module.slimefun-guide.tooltip.open-item-editor"));
 
     public void openMainGuideMenu() {
         if (handleNotEnable()) return;
@@ -206,7 +217,7 @@ public class SlimefunGuide extends BaseModule {
             myEntry = myCache
                     .values() // RecipeTasks.getRecipeByType(type1)
                     .stream()
-                    .filter(i -> Objects.equals(i.rid(), type))
+                    .filter(i -> Objects.equals(i.recipeType(), type))
                     .map(RecipeEntry.class::cast)
                     //  .map(i->(RecipeEntry)myCache.get(i.id()))
                     //  .filter(Objects::nonNull)
@@ -214,7 +225,7 @@ public class SlimefunGuide extends BaseModule {
         } else {
 
             myEntry = SlimefunTasks.getAllRecipes().values().stream()
-                    .filter(i -> i.rid().equals(type))
+                    .filter(i -> i.recipeType().equals(type))
                     .toList();
         }
         if (myEntry.isEmpty()) return;
@@ -223,14 +234,17 @@ public class SlimefunGuide extends BaseModule {
 
     public void tryGetItemStack(ItemStack item) {
         if (ScreenUtils.hasShiftDown()) {
-            Debug.chat(Text.literal("拷贝了物品的Give指令到剪切板").formatted(Formatting.YELLOW));
+            Debug.chat(Text.translatable("message.module.slimefun-guide.give-command-copied")
+                    .formatted(Formatting.YELLOW));
             InvTasks.copyGiveCommand(item.copy());
         } else {
             if (mc.player != null && mc.interactionManager.getCurrentGameMode().isCreative()) {
                 InvTasks.creativeAddItem(item.copy(), 64);
             } else {
-                Debug.chat(Text.literal("当前并不处于创造模式,无法获取保存物品!").formatted(Formatting.YELLOW));
-                Debug.chat(Text.literal("请使用Shift点击来获取物品的Give指令!").formatted(Formatting.YELLOW));
+                Debug.chat(Text.translatable("message.module.slimefun-guide.not-creative-mode")
+                        .formatted(Formatting.YELLOW));
+                Debug.chat(Text.translatable("message.module.slimefun-guide.use-shift-click-for-command")
+                        .formatted(Formatting.YELLOW));
             }
         }
     }

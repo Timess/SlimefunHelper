@@ -43,22 +43,30 @@ public class BeaconEnhance extends BaseModule {
             HandledScreenAccess access = HandledScreenAccess.of(beaconScreen);
             int scx = access.getScreenX();
             int scy = access.getScreenY();
-            var buttonLevel1 =
-                    new BeaconEffectSelectButton(scx + 167 - 23, scy + 47 + 26, 22, 22, Text.literal("第一等级: "));
+            var buttonLevel1 = new BeaconEffectSelectButton(
+                    scx + 167 - 23,
+                    scy + 47 + 26,
+                    22,
+                    22,
+                    Text.translatable("widget.module.beacon-enhance.first-level"));
             access.addDrawableChildTo(buttonLevel1);
-            var buttonLevel2 =
-                    new BeaconEffectSelectButton(scx + 167 + 1, scy + 47 + 26, 22, 22, Text.literal("第二等级: "));
+            var buttonLevel2 = new BeaconEffectSelectButton(
+                    scx + 167 + 1,
+                    scy + 47 + 26,
+                    22,
+                    22,
+                    Text.translatable("widget.module.beacon-enhance.second-level"));
             access.addDrawableChildTo(buttonLevel2);
-            AtomicReference<ButtonWidget> buttonTrigger =
-                    new AtomicReference<>(ButtonWidget.builder(Text.literal("Send packet"), (b) -> {
+            AtomicReference<ButtonWidget> buttonTrigger = new AtomicReference<>(
+                    ButtonWidget.builder(Text.translatable("widget.module.beacon-enhance.send-packet"), (b) -> {
                                 MinecraftClient.getInstance()
                                         .getNetworkHandler()
                                         .sendPacket(new UpdateBeaconC2SPacket(
                                                 Optional.ofNullable(buttonLevel1.getCurrentEffect()),
                                                 Optional.ofNullable(buttonLevel2.getCurrentEffect())));
-                                Debug.chat(Text.literal("成功发送了信标设置!"));
+                                Debug.chat(Text.translatable("message.module.beacon-enhance.settings-sent"));
                             })
-                            .tooltip(Tooltip.of(Text.literal("点击上方选效果,点此强制修改信标")))
+                            .tooltip(Tooltip.of(Text.translatable("widget.module.beacon-enhance.force-update-tooltip")))
                             .dimensions(scx + 167 - 23, scy + 47 + 48, 46, 10)
                             .build());
             access.addDrawableChildTo(buttonTrigger.get());

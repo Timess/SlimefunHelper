@@ -1,8 +1,8 @@
 package me.matl114.hacks.modules.move;
 
 import java.util.*;
-import me.matl114.accessors.access.ClientPlayerAccess;
 import me.matl114.accessors.access.PlayerInteractEntityC2SPacketAccess;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.impl.EventContainer;
@@ -255,7 +255,7 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
         if (mc.player == null) return;
         if (sneakStatus) {
             sneakStatus = false;
-            ClientPlayerAccess.of(mc.player).resyncSneak();
+            ClientPlayerEntityAccess.of(mc.player).resyncSneak();
             var lastInput = PlayerInputUtils.of(mc.player);
             var clone = lastInput.clone();
             clone.sneak(true).sendPlayerSneakUpdatePacket();
@@ -433,7 +433,7 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
     Runnable postCallBack = null;
 
     public void preSwap(boolean v3) {
-        // ClientPlayerAccess.of(mc.player).resyncMovementPacket();
+        // ClientPlayerEntityAccess.of(mc.player).resyncMovementPacket();
         var re = InventoryUtils.findPlayerHotBarItem(ItemStack::isEmpty, true, true);
         int selectedIdx;
         // todo: optimize these shit
@@ -453,7 +453,7 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
             }
         }
         ItemStack stackEmpty = mc.player.getInventory().getStack(selectedEmpty);
-        var handler = InvTasks.getCurrentServerScreenHandler(mc.player);
+        var handler = InvTasks.getCurrentHandler();
         // may use MultiActionsC to resync inventory, wierd
         // MovTasks.getMovExtra().sendInputPacketsForInventoryAction();
         // save current server sprinting status
@@ -492,12 +492,12 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
                             handler.syncId, postSlot2, postHotbar2, SlotActionType.SWAP, mc.player);
                 };
             } else {
-                if (mc.player.currentScreenHandler.getCursorStack().isEmpty()) {
+                if (handler.getCursorStack().isEmpty()) {
                     //                    var idx =
                     // mc.player.currentScreenHandler.getSlotIndex(mc.player.getInventory(), selectedIdx);
                     int hotbarShot = selectedIdx == 8 ? 7 : 8;
 
-                    var hbSlot2 = mc.player.currentScreenHandler.getSlotIndex(mc.player.getInventory(), hotbarShot);
+                    var hbSlot2 = handler.getSlotIndex(mc.player.getInventory(), hotbarShot);
                     // 何意味...
                     if (hbSlot2.isPresent()) {
                         // NO FUCKING USE
@@ -533,7 +533,7 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
                                 } else return false;
                             },
                             true);
-                    var idx = mc.player.currentScreenHandler.getSlotIndex(mc.player.getInventory(), hotbarShot);
+                    var idx = handler.getSlotIndex(mc.player.getInventory(), hotbarShot);
                     if (slotEmpty != null && idx.isPresent()) {
                         mc.interactionManager.clickSlot(
                                 handler.syncId, slotEmpty.index(), hotbarShot, SlotActionType.SWAP, mc.player);
@@ -553,20 +553,12 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
             var result = handler.getSlotIndex(mc.player.getInventory(), selectedIdx);
             if (result.isPresent()) {
                 mc.interactionManager.clickSlot(
-                        mc.player.currentScreenHandler.syncId,
-                        result.getAsInt(),
-                        postHotbar2,
-                        SlotActionType.SWAP,
-                        mc.player);
+                        handler.syncId, result.getAsInt(), postHotbar2, SlotActionType.SWAP, mc.player);
                 // any flying packet
-                ClientPlayerAccess.of(mc.player).resyncPos();
+                ClientPlayerEntityAccess.of(mc.player).resyncPos();
                 postCallBack = () -> {
                     mc.interactionManager.clickSlot(
-                            mc.player.currentScreenHandler.syncId,
-                            result.getAsInt(),
-                            postHotbar2,
-                            SlotActionType.SWAP,
-                            mc.player);
+                            handler.syncId, result.getAsInt(), postHotbar2, SlotActionType.SWAP, mc.player);
                 };
             }
         }
@@ -582,7 +574,7 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
         if (postCallBack != null) {
             if (v3) {
                 PlayerStateManager.INSTANCE.sendSprintStatus(true, false);
-                ClientPlayerAccess.of(mc.player).setLastSprintFlag(true);
+                ClientPlayerEntityAccess.of(mc.player).setLastSprintFlag(true);
             }
             postCallBack.run();
             postCallBack = null;
@@ -759,7 +751,7 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
                     }
                 } else {
                     if (grimFlagNoSlowOnce) {
-                        ClientPlayerAccess.of(mc.player).resyncPos();
+                        ClientPlayerEntityAccess.of(mc.player).resyncPos();
                         grimFlagNoSlowOnce = false;
                     }
                 }

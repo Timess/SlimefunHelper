@@ -72,20 +72,20 @@ public class AutoStore extends BaseModule {
                             int slot = anyMatch(handler.slots, stackt, stackt.getCount(), outputSlot.toIntArray());
                             if (slot >= 0) {
                                 InvTasks.getClickExecutor().execute(() -> {
-                                    if (mc.interactionManager == null
-                                            || InvTasks.getCurrentServerScreenHandler(mc.player) != handler) {
+                                    if (mc.interactionManager == null || InvTasks.getCurrentHandler() != handler) {
                                         return false;
                                     }
-                                    InvTasks.clickSlotAsync(slot, 0, SlotActionType.PICKUP);
+                                    mc.interactionManager.clickSlot(
+                                            handler.syncId, slot, 0, SlotActionType.PICKUP, mc.player);
                                     return true;
                                 });
                             } else {
                                 InvTasks.getClickExecutor().execute(() -> {
-                                    if (mc.interactionManager == null
-                                            || InvTasks.getCurrentServerScreenHandler(mc.player) != handler) {
+                                    if (mc.interactionManager == null || InvTasks.getCurrentHandler() != handler) {
                                         return false;
                                     }
-                                    InvTasks.clickSlotAsync(slot, 0, SlotActionType.THROW);
+                                    mc.interactionManager.clickSlot(
+                                            handler.syncId, slot, 0, SlotActionType.THROW, mc.player);
                                     return true;
                                 });
                             }
@@ -97,12 +97,12 @@ public class AutoStore extends BaseModule {
                         if (slot >= 0) {
 
                             InvTasks.getClickExecutor().execute(() -> {
-                                if (mc.interactionManager == null
-                                        || InvTasks.getCurrentServerScreenHandler(mc.player) != handler) {
+                                if (mc.interactionManager == null || InvTasks.getCurrentHandler() != handler) {
                                     return false;
                                 }
-                                InvTasks.clickSlotAsync(i, 1, SlotActionType.PICKUP);
-                                InvTasks.clickSlotAsync(slot, 0, SlotActionType.PICKUP);
+                                mc.interactionManager.clickSlot(handler.syncId, i, 1, SlotActionType.PICKUP, mc.player);
+                                mc.interactionManager.clickSlot(
+                                        handler.syncId, slot, 0, SlotActionType.PICKUP, mc.player);
                                 return true;
                             });
                             return;

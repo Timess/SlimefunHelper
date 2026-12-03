@@ -25,10 +25,12 @@ import net.minecraft.text.Text;
 import net.minecraft.text.TranslatableTextContent;
 
 public class GuiFix extends BaseModule {
+    public static GuiFix INSTANCE;
     public final ModulePath guiFix = makePath(Configs.EXTRA_CONFIG, "other.gui-fix");
 
     public GuiFix() {
         super("GuiFix");
+        INSTANCE = this;
     }
 
     public final FlagRef noTerrain =
@@ -41,6 +43,9 @@ public class GuiFix extends BaseModule {
     public final FlagRef optimizeServerScreen = builder(guiFix.add("optimize-server-screen"), FlagRef.TYPE)
             .defaultValue(true)
             .build();
+
+    public final FlagRef optimizeInputScreen =
+            flagBuilder(guiFix.add("optimize-input-screen"), true).build();
 
     @Override
     public void registerAll() {

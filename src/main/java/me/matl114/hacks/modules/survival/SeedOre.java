@@ -49,8 +49,6 @@ import net.minecraft.registry.RegistryKeys;
 import net.minecraft.registry.RegistryWrapper;
 import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.registry.entry.RegistryEntryList;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 import net.minecraft.util.math.*;
 import net.minecraft.util.math.intprovider.ConstantIntProvider;
 import net.minecraft.util.math.intprovider.IntProvider;
@@ -138,7 +136,7 @@ public class SeedOre extends BaseModule {
         super.onDisableModule();
         oreConfig = null;
         if (mc.player != null && mc.world != null) {
-            Debug.chat(Text.literal("[种子矿透] 禁用该功能").formatted(Formatting.RED));
+            logI18N("message.module.seed-ore.disabled");
         }
         onRemoveFakeOreVisibleChunks();
     }
@@ -152,15 +150,14 @@ public class SeedOre extends BaseModule {
             }
             oreConfig = Ore.getRegistry();
             if (mc.player != null && mc.world != null) {
-                Debug.chat(Text.literal("[种子矿透] 启用该功能, 范围 %d".formatted(chunkRadius.get()))
-                        .formatted(Formatting.GREEN));
+                logI18N("message.module.seed-ore.enabled-radius", chunkRadius.get());
                 onLoadCurrentVisibleChunks();
             }
             // load fake ores are in onLoadCurrentVisibleChunks
 
         } catch (Throwable e) {
             Debug.info(e);
-            if (mc.player != null) Debug.chat(Text.literal("[种子矿透] 启用时出现报错, 已关闭..."));
+            if (mc.player != null) logI18N("message.module.seed-ore.enable-error-disabled");
             enable.set(false);
         }
     }
@@ -197,7 +194,7 @@ public class SeedOre extends BaseModule {
     public void onSeedChange(String key) {
         if (!checkCurrentSeedExistence()) return;
         if (Objects.equals(CommonUtils.getWorldName(), key) && enable.get()) {
-            Debug.chat("[种子矿透] 重载Seed Ore Simulation功能");
+            logI18N("message.module.seed-ore.reload-simulation");
             onReloadSeedOre();
         }
     }
@@ -214,8 +211,7 @@ public class SeedOre extends BaseModule {
         if (hasCurrentSeed()) {
             return true;
         } else {
-            Debug.chat(Text.literal("[世界种子] 暂时没有设置 %s 世界的种子".formatted(CommonUtils.getWorldName()))
-                    .formatted(Formatting.RED));
+            logI18N("message.module.seed-ore.world-seed-not-set", CommonUtils.getWorldName());
             enable.set(false);
             return false;
         }
@@ -572,22 +568,22 @@ public class SeedOre extends BaseModule {
     public void onOreRender(ArgumentInputStream re) {
         boolean val = re.nextBoolean();
         enableRender.set(val);
-        Debug.chat("[种子矿透] 切换渲染:", val);
+        logI18N("message.module.seed-ore.toggle-render", val);
     }
 
     public void onFakeOre(ArgumentInputStream re) {
         String val = re.nextNonnull();
         switch (val) {
             case "on" -> {
-                Debug.chat("[种子矿透] 切换假矿: true");
+                logI18N("message.module.seed-ore.fake-ore-enabled");
                 enableFakeOres.set(true);
             }
             case "off" -> {
-                Debug.chat("[种子矿透] 切换假矿: false");
+                logI18N("message.module.seed-ore.fake-ore-disabled");
                 enableFakeOres.set(false);
             }
             case "reload" -> {
-                Debug.chat("[种子矿透] 重载可视距离内的假矿");
+                logI18N("message.module.seed-ore.reload-visible-fake-ores");
                 onReloadFakeOre();
             }
         }
@@ -813,7 +809,6 @@ public class SeedOre extends BaseModule {
                     }
                 }
             } catch (Throwable e) {
-                // Debug.chat("");
             }
         }
 

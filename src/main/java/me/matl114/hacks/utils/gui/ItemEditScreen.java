@@ -20,11 +20,13 @@ import me.matl114.gui.basic.*;
 import me.matl114.gui.complex.config.KeyValueInputWidget;
 import me.matl114.gui.complex.config.ListModifyWidget;
 import me.matl114.gui.elements.ButtonElement;
+import me.matl114.gui.elements.EditBoxElement;
 import me.matl114.gui.elements.IconElement;
 import me.matl114.gui.elements.LabelElement;
 import me.matl114.gui.elements.SlotElement;
+import me.matl114.gui.interfaces.DefaultElementFactory;
+import me.matl114.gui.interfaces.ElementFactory;
 import me.matl114.gui.presets.choices.ConfirmingBigScreen;
-import me.matl114.gui.presets.lists.ListEntryWidgetController;
 import me.matl114.hacks.ChatTasks;
 import me.matl114.hacks.InvTasks;
 import me.matl114.hacks.SlimefunTasks;
@@ -34,11 +36,11 @@ import me.matl114.utils.InventoryUtils;
 import me.matl114.utils.ItemStackUtils;
 import me.matl114.utils.RegistryUtils;
 import me.matl114.utils.config.AttrKeyValue;
+import me.matl114.utils.config.ValueAccessor;
 import me.matl114.utils.config.kv.NbtAttrKeyValue;
 import me.matl114.versioned.api.VItem;
 import me.matl114.versioned.api.VRecord;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.widget.EditBoxWidget;
 import net.minecraft.component.ComponentChanges;
 import net.minecraft.component.ComponentType;
 import net.minecraft.component.type.*;
@@ -156,7 +158,7 @@ public class ItemEditScreen extends ConfirmingBigScreen {
 
     protected ItemProcessingSubScreen currentSubScreen;
 
-    ContentDelegateWidget<EditBoxWidget> optionalMultiLine;
+    ContentDelegateWidget<ExecutableWidget> optionalMultiLine;
     ContentDelegateWidget<ItemProcessingSubScreen> processingSubScreen;
 
     protected void setState(State state) {
@@ -210,7 +212,7 @@ public class ItemEditScreen extends ConfirmingBigScreen {
         // 40 ~ 60,给上方的按钮
         // 60 ~ conten_end_y给下面的屏幕
         // 如果大小正常的画,应该是 400 * 270
-        this.optionalMultiLine = new McWidgetHelpers.TextContentDelegateWidget<>(0, 0, null).addTo(this);
+        this.optionalMultiLine = new ContentDelegateWidget<ExecutableWidget>(0, 0, 0, 0).addTo(this);
         this.processingSubScreen = new ContentDelegateWidget<ItemProcessingSubScreen>(
                         this.x + CONTENT_START_X,
                         this.y + CONTENT_START_Y + 20,
@@ -278,7 +280,7 @@ public class ItemEditScreen extends ConfirmingBigScreen {
         NbtAttrKeyValue<ItemStack> itemAttrValue;
         ItemStack lastResult;
         ExecutableWidget formatButton;
-        EditBoxWidget widget;
+        EditBoxElement widget;
         protected static final Identifier FORMAT_TEXTURE_SPRITE = Constants.FORMATTING_TEXTURE_SPRITE;
 
         protected ItemStack validateItemStack(NbtElement element) {
@@ -301,13 +303,8 @@ public class ItemEditScreen extends ConfirmingBigScreen {
             if (!itemAttrValue.validateAndUpdate()) {
                 error();
             }
-            this.widget = this.itemAttrValue
-                    .generateEditBox(
-                            ItemEditScreen.this.processingSubScreen.x() + 10,
-                            ItemEditScreen.this.processingSubScreen.y() + 10,
-                            ItemEditScreen.this.processingSubScreen.getTextureWidth() - 20,
-                            ItemEditScreen.this.processingSubScreen.getTextureHeight() - 20)
-                    .getDelegate();
+            this.widget = new EditBoxElement(ValueAccessor.of(itemAttrValue::getInput, itemAttrValue::setInput))
+                    .setBorderColorProvider(McWidgetHelpers.getWrongRedTextBoxColorProvider(itemAttrValue::isValidate));
             this.formatButton = ExecutableWidget.instance(141, -19, 18, 18)
                     .setElementHandler(IconElement.fixedGui(FORMAT_TEXTURE_SPRITE, ButtonAction.run(() -> {
                                 this.itemAttrValue.applyFormatting((str) -> {
@@ -346,14 +343,11 @@ public class ItemEditScreen extends ConfirmingBigScreen {
         @Override
         protected void refreshScreen() {
             // refresh widget with absolute coord
-            this.widget = this.itemAttrValue
-                    .generateEditBox(
-                            ItemEditScreen.this.processingSubScreen.x() + 10,
-                            ItemEditScreen.this.processingSubScreen.y() + 10,
-                            ItemEditScreen.this.processingSubScreen.getTextureWidth() - 20,
-                            ItemEditScreen.this.processingSubScreen.getTextureHeight() - 20)
-                    .getDelegate();
-            ItemEditScreen.this.optionalMultiLine.setContentDelegate(this.widget);
+            ItemEditScreen.this.optionalMultiLine.setContentDelegate(this.widget.asWidget(
+                    ItemEditScreen.this.processingSubScreen.x() + 10,
+                    ItemEditScreen.this.processingSubScreen.y() + 10,
+                    ItemEditScreen.this.processingSubScreen.getTextureWidth() - 20,
+                    ItemEditScreen.this.processingSubScreen.getTextureHeight() - 20));
         }
     }
     // 如果大小正常的画,应该是 400 * 270
@@ -615,14 +609,13 @@ public class ItemEditScreen extends ConfirmingBigScreen {
                             txt == null ? "" : ChatUtils.textToString(txt)));
                 }
                 new KeyValueInputWidget<>(10, 0, 260, 20, 50, this.displayName).addToSub(this);
-                new ListModifyWidget(
-                                ListEntryWidgetController.mutable(
-                                        this.lores,
-                                        () -> AttrKeyValue.str(
-                                                "widget.gui.item-edit-screen.nbt-editor.display.lore", ""),
-                                        (str) -> new KeyValueInputWidget<>(0, 0, 180, 20, 30, str),
-                                        20,
-                                        180),
+                new ListModifyWidget<>(
+                                this.lores,
+                                () -> AttrKeyValue.str("widget.gui.item-edit-screen.nbt-editor.display.lore", ""),
+                                (factory, str) -> new KeyValueInputWidget<>(0, 0, 180, 20, 30, 0, 150, str, factory),
+                                20,
+                                180,
+                                DefaultElementFactory.INSTANCE,
                                 10,
                                 40,
                                 260,
@@ -668,10 +661,10 @@ public class ItemEditScreen extends ConfirmingBigScreen {
                 AttrKeyValue<Enchantment> id;
                 AttrKeyValue<Integer> lvl;
 
-                public DrawableWidget factory() {
+                public DrawableWidget factory(ElementFactory factory) {
                     return new SubScreenWidget(0, 0, 0, 0)
-                            .addDrawableChild(new KeyValueInputWidget<>(0, 0, 120, 20, 30, this.id))
-                            .addDrawableChild(new KeyValueInputWidget<>(120, 0, 60, 20, 30, this.lvl));
+                            .addDrawableChild(this.id.generateValueWidget(factory, 0, 0, 128, 20))
+                            .addDrawableChild(this.lvl.generateValueWidget(factory, 130, 0, 50, 20));
                 }
 
                 public Pair<String, Integer> value() {
@@ -705,13 +698,13 @@ public class ItemEditScreen extends ConfirmingBigScreen {
                             ItemStackUtils.solveDynamic(var.getKey()).toString(), var.getIntValue()));
                 });
                 // this.showInTooltips = component.showInTooltip;
-                new ListModifyWidget(
-                                ListEntryWidgetController.mutable(
-                                        enchantList,
-                                        () -> new ItemEnchantAttrGroup("minecraft:", 0),
-                                        ItemEnchantAttrGroup::factory,
-                                        20,
-                                        180),
+                new ListModifyWidget<>(
+                                enchantList,
+                                () -> new ItemEnchantAttrGroup("minecraft:", 0),
+                                (factory, value) -> value.factory(factory),
+                                20,
+                                180,
+                                DefaultElementFactory.INSTANCE,
                                 10,
                                 0,
                                 260,
@@ -833,13 +826,13 @@ public class ItemEditScreen extends ConfirmingBigScreen {
                     this.modifierEntries.add(new ItemAttributeModifierEntry(
                             ItemStackUtils.solveDynamic(var.attribute()).toString(), var.modifier(), var.slot()));
                 });
-                new ListModifyWidget(
-                                ListEntryWidgetController.mutable(
-                                        this.modifierEntries,
-                                        ItemAttributeModifierEntry::new,
-                                        ItemAttributeModifierEntry::factory,
-                                        60,
-                                        180),
+                new ListModifyWidget<>(
+                                this.modifierEntries,
+                                ItemAttributeModifierEntry::new,
+                                (factory, value) -> value.factory(),
+                                60,
+                                180,
+                                DefaultElementFactory.INSTANCE,
                                 10,
                                 0,
                                 260,
@@ -905,7 +898,7 @@ public class ItemEditScreen extends ConfirmingBigScreen {
                             .formatted(Formatting.GREEN));
                 }
 
-                EditBoxWidget widget;
+                EditBoxElement widget;
                 ExecutableWidget formatButton;
                 ExecutableWidget wikiWidget;
 
@@ -931,14 +924,16 @@ public class ItemEditScreen extends ConfirmingBigScreen {
                                     .withTooltips(TooltipHandler.of(
                                             () -> List.of(Text.literal(urlll == null ? "" : ("" + urlll))))))
                             .addTo(this);
-                    this.widget = this.element
-                            .generateEditBox(
+                    this.widget = new EditBoxElement(ValueAccessor.of(element::getInput, element::setInput))
+                            .setBorderColorProvider(
+                                    McWidgetHelpers.getWrongRedTextBoxColorProvider(element::isValidate));
+                    this.widget
+                            .asWidget(
                                     ItemComponentModifyConfirmScreen.this.x + CONTENT_START_X + 10,
                                     ItemComponentModifyConfirmScreen.this.y + CONTENT_START_Y + 30,
                                     ItemComponentModifyConfirmScreen.this.backgroundWidth - 2 * CONTENT_START_X - 20,
                                     ItemComponentModifyConfirmScreen.this.content_end_y - CONTENT_START_Y - 40)
-                            .<ContentDelegateWidget<EditBoxWidget>>addTo(this)
-                            .getDelegate();
+                            .addTo(this);
 
                     this.formatButton = ExecutableWidget.instance(
                                     ItemComponentModifyConfirmScreen.this.x + CONTENT_START_X + 1,
@@ -1018,9 +1013,9 @@ public class ItemEditScreen extends ConfirmingBigScreen {
                     }
                 }
 
-                public DrawableWidget factory() {
+                public DrawableWidget factory(ElementFactory factory) {
                     return new SubScreenWidget(0, 0, 0, 0)
-                            .addDrawableChild(new KeyValueInputWidget<>(0, 0, 120, 20, 30, this.typeId))
+                            .addDrawableChild(this.typeId.generateValueWidget(factory, 0, 0, 120, 20))
                             .addDrawableChild(DisplayWidget.instance(120, 0, 30, 20)
                                     .setRenderHandler(new LabelElement(
                                             (el) -> this.optionalComponentData != null
@@ -1070,13 +1065,13 @@ public class ItemEditScreen extends ConfirmingBigScreen {
                 this.componentList = stackTemplate.components.getChanges().entrySet().stream()
                         .map(m -> new ItemComponent((ComponentType) m.getKey(), m.getValue()))
                         .collect(Collectors.toCollection(ArrayList::new));
-                new ListModifyWidget(
-                                ListEntryWidgetController.mutable(
-                                        this.componentList,
-                                        () -> new ItemComponent("minecraft:"),
-                                        ItemComponent::factory,
-                                        20,
-                                        180),
+                new ListModifyWidget<>(
+                                this.componentList,
+                                () -> new ItemComponent("minecraft:"),
+                                (factory, value) -> value.factory(factory),
+                                20,
+                                180,
+                                DefaultElementFactory.INSTANCE,
                                 10,
                                 0,
                                 260,

@@ -275,7 +275,7 @@ public class AutoFarm extends BaseModule {
         if (seed == null) {
             return false;
         }
-        Runnable restore = InvExtra.INSTANCE.swapItemToHand(seed.index(), false);
+        Runnable restore = InvExtra.INSTANCE.swapItemToHotbarCache(seed.index());
         if (restore == null) {
             return false;
         }
@@ -288,7 +288,7 @@ public class AutoFarm extends BaseModule {
                     break;
                 }
                 attempted = true;
-                if (!Interact.INSTANCE.interactBlock(hit)) {
+                if (!Interact.INSTANCE.interactBlock(hit).isFinished()) {
                     break;
                 }
             }
@@ -312,7 +312,7 @@ public class AutoFarm extends BaseModule {
         if (boneMeal == null) {
             return false;
         }
-        Runnable restore = InvExtra.INSTANCE.swapItemToHand(boneMeal.index(), false);
+        Runnable restore = InvExtra.INSTANCE.swapItemToHotbarCache(boneMeal.index());
         if (restore == null) {
             return false;
         }
@@ -329,7 +329,7 @@ public class AutoFarm extends BaseModule {
                     break;
                 }
                 attempted = true;
-                if (!Interact.INSTANCE.interactBlock(target.pos())) {
+                if (!Interact.INSTANCE.interactBlock(target.pos()).isFinished()) {
                     break;
                 }
             }

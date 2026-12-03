@@ -3,6 +3,7 @@ package me.matl114.jsApi;
 import java.util.List;
 import javax.annotation.Nonnull;
 import me.matl114.hacks.InvTasks;
+import me.matl114.hacks.modules.inv.InventoryManager;
 import me.matl114.utils.ApiMethod;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.ChatScreen;
@@ -21,7 +22,8 @@ public class ScreenHelper {
     private static final MinecraftClient mc = MinecraftClient.getInstance();
 
     public static boolean isServerScreenOpen() {
-        return mc.player.currentScreenHandler != mc.player.playerScreenHandler;
+        var handler = InvTasks.getCurrentServerScreenHandler(mc.player);
+        return handler != mc.player.playerScreenHandler;
     }
 
     public static boolean isScreenOpen() {
@@ -36,7 +38,7 @@ public class ScreenHelper {
     @Nonnull
     public static Object createServerInventoryView() {
         ClientPlayerEntity player = mc.player;
-        HandledScreen<?> handledScreen = InvTasks.getCurrentServerOpeningScreen(player);
+        HandledScreen<?> handledScreen = InventoryManager.INSTANCE.getCurrentServerOpeningScreen(player);
         // create backpack inventory if null
         return handledScreen != null
                 ? createInventoryView(handledScreen)

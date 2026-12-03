@@ -46,7 +46,6 @@ import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Vec3i;
 import net.minecraft.world.SpawnHelper;
 
 public class AutoSlab extends BaseModule {
@@ -62,7 +61,6 @@ public class AutoSlab extends BaseModule {
     public final KeyBindRef hotkey = moduleEntry(autoPlate.addHotkey(), new MultiKeyBind(), autoPlate.addEnable())
             .build();
 
-    public List<Vec3i> blocksSeq = new ArrayList<>();
     public final EnumRef<LegalInteractMode> mode = builder(autoPlate.add("mode"), LegalInteractMode.class)
             .defaultValue(LegalInteractMode.NONE)
             .build();
@@ -77,12 +75,6 @@ public class AutoSlab extends BaseModule {
     public final IntRef mul = intBuilder(autoPlate.add("multiply"))
             .defaultValue(1)
             .validator(Configs.INT_POSITIVE)
-            .build();
-
-    public final DoubleRef range = doubleBuilder(autoPlate.add("interact-range"))
-            .defaultValue(5.0D)
-            .validator(Configs.doubleRange(0.0D, 100.0D))
-            .updateListener(s -> blocksSeq = MathUtils.create3DPointListAroundPlayer(s))
             .build();
 
     public final FlagRef slabOnly = flagBuilder(autoPlate.add("slab-only")).build();
@@ -208,9 +200,7 @@ public class AutoSlab extends BaseModule {
 
     public void refreshBlocks() {
         fillBlockPoses.clear();
-        BlockPos pos = mc.player.getBlockPos();
-        for (var re : blocksSeq) {
-            BlockPos testPos = pos.add(re);
+        for (var testPos : InteractExtra.INSTANCE.getCurrentBlocksAround(mc.player.getPos())) {
             BlockState testState = mc.world.getBlockState(testPos);
             if (testState.isAir() || testState.isLiquid() || testState.isReplaceable()) {
                 if (WorldUtils.canEntitySpawnAt(mc.world, testPos, EntityType.CREEPER)) {
@@ -265,10 +255,13 @@ public class AutoSlab extends BaseModule {
                     if (!InteractionTasks.canHandleInteract(mode.get(), hitResult.val())) break;
                     if (InvExtra.INSTANCE.swapItemToHotbarCache(entry.index()) == null) break;
                     boolean completed = useBlockRotate.get()
-                            ? BlockRotate.INSTANCE.handleYawDeceivePlace(
-                                    mode.get(), hitResult.val(), Hand.MAIN_HAND, targetState, swingHand.get())
+                            ? BlockRotate.INSTANCE
+                                    .handleYawDeceivePlace(
+                                            mode.get(), hitResult.val(), Hand.MAIN_HAND, targetState, swingHand.get())
+                                    .isFinished()
                             : InteractionTasks.handlePlaceMode(
-                                    mode.get(), hitResult.val(), Hand.MAIN_HAND, swingHand.get());
+                                            mode.get(), hitResult.val(), Hand.MAIN_HAND, swingHand.get())
+                                    .isFinished();
                     cnt += 1;
                     if (!completed || cnt >= multiply) {
                         break;

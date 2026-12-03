@@ -6,9 +6,9 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
-import me.matl114.accessors.access.ClientPlayerAccess;
 import me.matl114.accessors.access.PlayerInteractEntityC2SPacketAccess;
 import me.matl114.accessors.access.PlayerMoveC2SPacketAccess;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
 import me.matl114.accessors.interfaces.MetadataHolder;
 import me.matl114.events.CombatListener;
 import me.matl114.events.Event;
@@ -40,7 +40,7 @@ import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.*;
 import net.minecraft.enchantment.Enchantments;
 import net.minecraft.entity.*;
-import net.minecraft.entity.attribute.AttributeContainer;
+import net.minecraft.entity.attribute.*;
 import net.minecraft.entity.effect.StatusEffect;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
@@ -124,6 +124,9 @@ public class PlayerStateManager extends BaseModule {
     public int lastActiveTicks;
     public ItemStack lastItemInMainHand = ItemStack.EMPTY;
     public AttackRangeComponent lastUsingRayCastAttackComponent;
+    public AttributeContainer lastServerAttributeContainer;
+    private AttributeContainer respawnAttributeContainer;
+    private boolean respawnKeepsAttributes;
     private static final int MAX_SIZE = 20;
 
     {
@@ -210,6 +213,9 @@ public class PlayerStateManager extends BaseModule {
         registerListener(
                 Listener.getPacketPostHandlePoint().getChannel(EntityEquipmentUpdateS2CPacket.class),
                 this::onEntityEquipmentUpdate);
+        registerListener(
+                Listener.getPacketPostHandlePoint().getChannel(EntityAttributesS2CPacket.class),
+                this::onPlayerAttributeUpdate);
         registerListener(
                 Listener.getPacketPostHandlePoint().getChannel(EntitySpawnS2CPacket.class),
                 this::onPlayerEnterVisualRange);
@@ -419,7 +425,7 @@ public class PlayerStateManager extends BaseModule {
     public void onPrePlayerSendMovePacket() {
         // force resync
         if (isRotationDifferent()) {
-            ClientPlayerAccess.of(mc.player).setLastRot(lastPitch, lastYaw);
+            ClientPlayerEntityAccess.of(mc.player).setLastRot(lastPitch, lastYaw);
         }
     }
 
@@ -818,6 +824,15 @@ public class PlayerStateManager extends BaseModule {
         lastStartGlidingTick = 0;
         lastSelectedSlot = 0;
         lastItemInMainHand = ItemStack.EMPTY;
+        lastServerAttributeContainer = new AttributeContainer(DefaultAttributeRegistry.get(EntityType.PLAYER));
+        if (respawnAttributeContainer != null) {
+            if (respawnKeepsAttributes) {
+                lastServerAttributeContainer.setFrom(respawnAttributeContainer);
+            } else {
+                lastServerAttributeContainer.setBaseFrom(respawnAttributeContainer);
+            }
+            respawnAttributeContainer = null;
+        }
         updateAFK();
     }
 
@@ -886,7 +901,7 @@ public class PlayerStateManager extends BaseModule {
                 mc.getNetworkHandler()
                         .sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.STOP_SPRINTING));
             }
-            ClientPlayerAccess.of(mc.player).setLastSprintFlag(sprint);
+            ClientPlayerEntityAccess.of(mc.player).setLastSprintFlag(sprint);
             mc.player.setSprinting(sprint);
             if (vanillaResync) {
                 PlayerInputManager.INSTANCE.addSprintModifier(0, !sprint, 1);
@@ -959,6 +974,8 @@ public class PlayerStateManager extends BaseModule {
 
     public void onRespawn(Event<PlayerRespawnS2CPacket> eventRespawn) {
         if (checkNull()) return;
+        respawnAttributeContainer = lastServerAttributeContainer;
+        respawnKeepsAttributes = eventRespawn.context.hasFlag((byte) 1);
         if (eventRespawn.context.flag() < 3 && mc.player.getHealth() <= 0) {
             onDeath(mc.player);
         }
@@ -990,6 +1007,7 @@ public class PlayerStateManager extends BaseModule {
 
     public void onLeave() {
         popMap.clear();
+        respawnAttributeContainer = null;
         onPlayerReset();
     }
 
@@ -1289,6 +1307,23 @@ public class PlayerStateManager extends BaseModule {
                     // shit we should remove damage difference
                     ItemStack cleanItem = ItemStackUtils.getCleanedItem(re.getSecond(), 1, true, false, true);
                     getOrCreateStatus(pl).trackedInventoryItems.add(new ItemStackSample(cleanItem));
+                }
+            }
+        }
+    }
+
+    private void onPlayerAttributeUpdate(Event<EntityAttributesS2CPacket> event) {
+        if (mc.player != null && event.context.getEntityId() == mc.player.getId()) {
+            AttributeContainer attributeContainer = lastServerAttributeContainer;
+            for (var entry : event.context.getEntries()) {
+                EntityAttributeInstance entityAttributeInstance =
+                        attributeContainer.getCustomInstance(entry.attribute());
+                if (entityAttributeInstance != null) {
+                    entityAttributeInstance.setBaseValue(entry.base());
+                    entityAttributeInstance.clearModifiers();
+                    for (var entityAttributeModifier : entry.modifiers()) {
+                        entityAttributeInstance.addTemporaryModifier(entityAttributeModifier);
+                    }
                 }
             }
         }

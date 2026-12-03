@@ -97,8 +97,7 @@ public class FastInv extends BaseModule {
                             }
                             final int idx = re;
                             InvTasks.getClickExecutor().execute(() -> {
-                                if (mc.interactionManager == null
-                                        || InvTasks.getCurrentServerScreenHandler(mc.player) != handler) {
+                                if (mc.interactionManager == null || InvTasks.getCurrentHandler() != handler) {
                                     return false;
                                 }
                                 ItemStack stack = sl.getStack();
@@ -108,7 +107,8 @@ public class FastInv extends BaseModule {
                                     return false;
                                 }
 
-                                InvTasks.clickSlotAsync(idx, 0, SlotActionType.QUICK_MOVE);
+                                mc.interactionManager.clickSlot(
+                                        handler.syncId, idx, 0, SlotActionType.QUICK_MOVE, mc.player);
                                 return true;
                             });
                         }
@@ -147,8 +147,7 @@ public class FastInv extends BaseModule {
                         ItemStack cleanedStack = ItemStackUtils.getCleanedItem(template, false, false);
                         var slots = handled.getScreenHandler().slots;
                         InvTasks.getClickExecutor().execute(() -> {
-                            if (mc.interactionManager == null
-                                    || InvTasks.getCurrentServerScreenHandler(mc.player) != handler) {
+                            if (mc.interactionManager == null || InvTasks.getCurrentHandler() != handler) {
                                 return false;
                             }
                             if (handler.getCursorStack().isEmpty()) {
@@ -158,19 +157,20 @@ public class FastInv extends BaseModule {
                             if (!ItemStack.areItemsEqual(stack, cleanedStack)
                                     || !ItemStack.areItemsAndComponentsEqual(
                                             ItemStackUtils.getCleanedItem(stack, false, false), cleanedStack)) {
-                                InvTasks.clickSlotAsync(index, 0, SlotActionType.PICKUP);
-                                InvTasks.clickSlotAsync(-999, 0, SlotActionType.PICKUP);
+                                mc.interactionManager.clickSlot(
+                                        handler.syncId, index, 0, SlotActionType.PICKUP, mc.player);
+                                mc.interactionManager.clickSlot(
+                                        handler.syncId, -999, 0, SlotActionType.PICKUP, mc.player);
                                 return true;
                             }
-                            InvTasks.clickSlotAsync(-999, 0, SlotActionType.PICKUP);
+                            mc.interactionManager.clickSlot(handler.syncId, -999, 0, SlotActionType.PICKUP, mc.player);
                             return true;
                         });
                         for (var re = 0; re < slots.size(); re++) {
                             Slot sl = slots.get(re);
                             final int idx = re;
                             InvTasks.getClickExecutor().execute(() -> {
-                                if (mc.interactionManager == null
-                                        || InvTasks.getCurrentServerScreenHandler(mc.player) != handler) {
+                                if (mc.interactionManager == null || InvTasks.getCurrentHandler() != handler) {
                                     return false;
                                 }
                                 ItemStack stack = sl.getStack();
@@ -180,7 +180,8 @@ public class FastInv extends BaseModule {
                                     return false;
                                 }
 
-                                InvTasks.clickSlotAsync(idx, 1, SlotActionType.THROW);
+                                mc.interactionManager.clickSlot(
+                                        handler.syncId, idx, 1, SlotActionType.THROW, mc.player);
                                 return true;
                             });
                         }
@@ -194,7 +195,7 @@ public class FastInv extends BaseModule {
 
     public void takeAll() {
         if (checkNull()) return;
-        ScreenHandler nowScreen = InvTasks.getCurrentServerScreenHandler(mc.player);
+        ScreenHandler nowScreen = InvTasks.getCurrentHandler();
         if (!(nowScreen instanceof PlayerScreenHandler)) {
             ScreenHandler handler = nowScreen;
             for (int i = 0; i < handler.slots.size(); i++) {
@@ -202,13 +203,13 @@ public class FastInv extends BaseModule {
                 if (!(slot.inventory instanceof PlayerInventory)) {
                     final int index = i;
                     InvTasks.getClickExecutor().execute(() -> {
-                        if (mc.interactionManager == null
-                                || InvTasks.getCurrentServerScreenHandler(mc.player) != handler) {
+                        if (mc.interactionManager == null || InvTasks.getCurrentHandler() != handler) {
                             return false;
                         }
                         ItemStack stack = slot.getStack();
-                        if (enableEmptyClick.get() || !stack.isEmpty()) {
-                            InvTasks.clickSlotAsync(index, 1, SlotActionType.QUICK_MOVE);
+                        if (enableEmptyClick.get() || canMoveToOtherSide(handler, stack, true)) {
+                            mc.interactionManager.clickSlot(
+                                    handler.syncId, index, 1, SlotActionType.QUICK_MOVE, mc.player);
                             return true;
                         } else {
                             return false;
@@ -221,7 +222,7 @@ public class FastInv extends BaseModule {
 
     public void saveAll() {
         if (checkNull()) return;
-        ScreenHandler nowScreen = InvTasks.getCurrentServerScreenHandler(mc.player);
+        ScreenHandler nowScreen = InvTasks.getCurrentHandler();
         if (!(nowScreen instanceof PlayerScreenHandler)) {
             ScreenHandler handler = nowScreen;
             for (int i = 0; i < handler.slots.size(); i++) {
@@ -229,13 +230,13 @@ public class FastInv extends BaseModule {
                 if (slot.inventory instanceof PlayerInventory) {
                     final int index = i;
                     InvTasks.getClickExecutor().execute(() -> {
-                        if (mc.interactionManager == null
-                                || InvTasks.getCurrentServerScreenHandler(mc.player) != handler) {
+                        if (mc.interactionManager == null || InvTasks.getCurrentHandler() != handler) {
                             return false;
                         }
                         ItemStack stack = slot.getStack();
-                        if (enableEmptyClick.get() || !stack.isEmpty()) {
-                            InvTasks.clickSlotAsync(index, 1, SlotActionType.QUICK_MOVE);
+                        if (enableEmptyClick.get() || canMoveToOtherSide(handler, stack, false)) {
+                            mc.interactionManager.clickSlot(
+                                    handler.syncId, index, 1, SlotActionType.QUICK_MOVE, mc.player);
                             return true;
                         } else {
                             return false;
@@ -244,5 +245,18 @@ public class FastInv extends BaseModule {
                 }
             }
         }
+    }
+
+    private boolean canMoveToOtherSide(ScreenHandler handler, ItemStack stack, boolean toPlayerInventory) {
+        return !stack.isEmpty()
+                && handler.slots.stream().anyMatch(slot -> {
+                    ItemStack target = slot.getStack();
+                    return (slot.inventory instanceof PlayerInventory) == toPlayerInventory
+                            && (target.isEmpty()
+                                    ? slot.canInsert(stack)
+                                    : stack.isStackable()
+                                            && target.getCount() < slot.getMaxItemCount(target)
+                                            && ItemStack.areItemsAndComponentsEqual(stack, target));
+                });
     }
 }

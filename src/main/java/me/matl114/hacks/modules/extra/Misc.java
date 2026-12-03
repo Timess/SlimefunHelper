@@ -2,8 +2,8 @@ package me.matl114.hacks.modules.extra;
 
 import java.awt.Color;
 import java.util.*;
-import me.matl114.accessors.access.ClientPlayerAccess;
-import me.matl114.accessors.access.LivingEntityAccess;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
+import me.matl114.accessors.events.LivingEntityAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.PacketManager;
@@ -16,8 +16,10 @@ import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.modules.move.FloatingUtils;
 import me.matl114.hacks.modules.move.PlayerInputManager;
 import me.matl114.hacks.modules.move.RotationManager;
+import me.matl114.hacks.modules.resources.CustomResources;
 import me.matl114.hacks.utils.HotKeyUtils;
 import me.matl114.hacks.utils.RaycastUtils;
+import me.matl114.hacks.utils.config.AssetPath;
 import me.matl114.hacks.utils.entity.EntityMovementStatus;
 import me.matl114.hacks.utils.render.RenderCollectors;
 import me.matl114.managers.Configs;
@@ -25,11 +27,13 @@ import me.matl114.managers.Tasks;
 import me.matl114.managers.config.FlagRef;
 import me.matl114.managers.config.IntRef;
 import me.matl114.managers.config.KeyBindRef;
+import me.matl114.managers.config.NBTRef;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.render.RenderCollector;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.LadderBlock;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.sound.SoundInstance;
 import net.minecraft.network.packet.PlayPackets;
 import net.minecraft.network.packet.c2s.play.*;
 import net.minecraft.network.packet.s2c.play.PlayerPositionLookS2CPacket;
@@ -75,6 +79,11 @@ public class Misc extends BaseModule {
             flagBuilder(friendsWine.addEnable()).build();
 
     public final FlagRef sneak = flagBuilder(friendsWine.add("sneak")).build();
+    public final FlagRef friendsWinePlayMusic =
+            flagBuilder(friendsWine.add("play-music")).defaultValue(false).build();
+    public final NBTRef<AssetPath> friendsWineMusic = builder(friendsWine.add("music"), AssetPath.class)
+            .defaultValue(AssetPath.EMPTY)
+            .build();
     public final FlagRef autoParkourEnable =
             flagBuilder(autoParkour.addEnable()).build();
     public final IntRef parkourSearchDistance = intBuilder(autoParkour.add("search-distance"))
@@ -135,6 +144,8 @@ public class Misc extends BaseModule {
     private boolean parkourJumpTargetLadder;
     private boolean parkourAutoStartJump;
     private boolean parkourClimbingLadder;
+    private SoundInstance friendsWineMusicInstance;
+    private boolean friendsWineMusicAttempted;
 
     @Override
     public void registerAll() {
@@ -150,6 +161,11 @@ public class Misc extends BaseModule {
         registerListener(
                 Listener.getPacketPreHandlePoint().getChannel(PlayerPositionLookS2CPacket.class), this::onTeleportPos);
         registerListener(Listener.getPacketPoint().getChannel(TeleportConfirmC2SPacket.class), this::onTeleportConfirm);
+        registerListener(Listener.getServerDisconnectPoint(), this::stopFriendsWineMusic);
+        friendsWineMusic.addUpdateListener(ignored -> {
+            stopFriendsWineMusic();
+            friendsWineMusicAttempted = false;
+        });
     }
 
     public void onPostTick(Event<ClientPlayerEntity> event) {
@@ -159,7 +175,12 @@ public class Misc extends BaseModule {
     public void onPreGameTick() {
         if (checkNull()) return;
         int tick = Tasks.getTick() % 10;
-        if (friendsWineEnable.get() && !mc.player.isFallFlying()) {
+        boolean friendsWineActive = friendsWineEnable.get() && !mc.player.isFallFlying();
+        updateFriendsWineMusic(friendsWineActive);
+        if (friendsWineActive) {
+            if (sneak.get()) {
+                PlayerInputManager.INSTANCE.addSneakModifier(0, tick <= 4, 1);
+            }
             RotationManager.INSTANCE.push(
                     RotationManager.ofDirection(Optional.empty(), Optional.of(mc.player.getYaw() + 36 * tick))
                             .applyMoveFix(true)
@@ -170,6 +191,26 @@ public class Misc extends BaseModule {
                             })
                             .priority(-114514));
         }
+    }
+
+    private void updateFriendsWineMusic(boolean friendsWineActive) {
+        boolean shouldPlay = friendsWineActive
+                && friendsWinePlayMusic.get()
+                && !friendsWineMusic.get().isEmpty();
+        if (!shouldPlay) {
+            stopFriendsWineMusic();
+            friendsWineMusicAttempted = false;
+            return;
+        }
+        if (friendsWineMusicAttempted) return;
+        friendsWineMusicAttempted = true;
+        friendsWineMusicInstance = CustomResources.playStreamingLoop(friendsWineMusic.get());
+    }
+
+    private void stopFriendsWineMusic() {
+        CustomResources.stopSound(friendsWineMusicInstance);
+        friendsWineMusicInstance = null;
+        friendsWineMusicAttempted = false;
     }
 
     private void updateParkour() {
@@ -228,7 +269,9 @@ public class Misc extends BaseModule {
                 PlayerInputManager.INSTANCE.addSprintModifier(Integer.MAX_VALUE, true, 1);
                 PlayerInputManager.INSTANCE.addForwardModifier(Integer.MAX_VALUE, true, 1);
                 if (parkourYawControl.get() && !parkourJumpTargetLadder) {
-                    PlayerInputManager.INSTANCE.addYawModifier(Integer.MAX_VALUE, parkourJumpYaw, 1);
+                    RotationManager.INSTANCE.push(
+                            RotationManager.ofDirection(Optional.empty(), Optional.of(parkourJumpYaw))
+                                    .priority(Integer.MIN_VALUE + 1));
                 }
                 if (parkourAutoStartJump) {
                     applyParkourAutoStartInput(parkourJumpYaw, parkourYawControl.get() && !parkourJumpTargetLadder);
@@ -276,7 +319,8 @@ public class Misc extends BaseModule {
         boolean controlTargetYaw = parkourYawControl.get() && !ladderTarget;
         parkourJumpYaw = controlTargetYaw ? getParkourTargetYaw(targetBox) : mc.player.getYaw();
         if (controlTargetYaw) {
-            PlayerInputManager.INSTANCE.addYawModifier(Integer.MAX_VALUE, parkourJumpYaw, 1);
+            RotationManager.INSTANCE.push(RotationManager.ofDirection(Optional.empty(), Optional.of(parkourJumpYaw))
+                    .priority(Integer.MIN_VALUE + 1));
         }
         double targetYaw = Math.toRadians(parkourJumpYaw);
         directionX = -Math.sin(targetYaw);
@@ -328,7 +372,10 @@ public class Misc extends BaseModule {
                 .right(false)
                 .sneak(false)
                 .sprint(true);
-        if (controlYaw) modifier = modifier.yaw(yaw);
+        if (controlYaw) {
+            RotationManager.INSTANCE.push(RotationManager.ofDirection(Optional.empty(), Optional.of(yaw))
+                    .priority(Integer.MIN_VALUE + 1));
+        }
         PlayerInputManager.INSTANCE.addInputModifier(modifier, 1);
     }
 
@@ -359,7 +406,7 @@ public class Misc extends BaseModule {
             logI18N("message.module.misc.parkour-jump-failed");
             if (start != null) {
                 start.restore();
-                ClientPlayerAccess.of(mc.player).resyncInput();
+                ClientPlayerEntityAccess.of(mc.player).resyncInput();
             }
             FloatingUtils.INSTANCE.setGrimFloatingTick(true);
             PlayerInputManager.INSTANCE.addSneakModifier(Integer.MAX_VALUE, true, 1, 5);

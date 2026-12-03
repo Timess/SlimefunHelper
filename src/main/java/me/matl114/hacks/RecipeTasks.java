@@ -5,7 +5,8 @@ import java.util.function.Consumer;
 import java.util.stream.Stream;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
-import me.matl114.hacks.utils.recipes.NetworkRecipeWrap;
+import me.matl114.events.impl.RecipeClickable;
+import me.matl114.hacks.utils.recipes.NetworkRecipe;
 import me.matl114.hacks.utils.recipes.RecipeIngredient;
 import me.matl114.hacks.utils.recipes.WrapRecipe;
 import net.fabricmc.fabric.api.recipe.v1.ingredient.CustomIngredient;
@@ -85,7 +86,7 @@ public class RecipeTasks {
 
     private static WrapRecipe wrap(RecipeDisplayEntry entry) {
         ContextParameterMap context = SlotDisplayContexts.createParameters(mc.world);
-        return NetworkRecipeWrap.of(entry, context);
+        return NetworkRecipe.of(entry, context);
     }
 
     public static RecipeIngredient[] transfer3x3RecipeDisplay(RecipeDisplay instance, ContextParameterMap map) {
@@ -152,24 +153,6 @@ public class RecipeTasks {
         }
     }
 
-    public static List<Ingredient> getIngredients(NetworkRecipeId recipeEntry) {
-        RecipeDisplayEntry entry = mc.player.getRecipeBook().recipes.get(recipeEntry);
-        if (entry == null) {
-            return List.of();
-        }
-        return entry.craftingRequirements().orElse(List.of());
-    }
-
-    public static ItemStack getRecipeResult(NetworkRecipeId recipeEntry) {
-        RecipeDisplayEntry entry = mc.player.getRecipeBook().recipes.get(recipeEntry);
-        if (entry == null) {
-            return ItemStack.EMPTY;
-        }
-        ContextParameterMap contextParameterMap = SlotDisplayContexts.createParameters(mc.world);
-        List<ItemStack> stacks = entry.getStacks(contextParameterMap);
-        return stacks.isEmpty() ? ItemStack.EMPTY : stacks.get(0);
-    }
-
     public static void addRecipe(Event<RecipeBookAddS2CPacket> event) {
         if (mc.world == null) return;
         var map = getAllRecipe();
@@ -190,6 +173,21 @@ public class RecipeTasks {
         }
     }
 
+    public static Optional<WrapRecipe> lookupRecipe(RecipeClickable clickable) {
+        if (clickable instanceof WrapRecipe entry) {
+            return Optional.of(entry);
+        } else {
+            NetworkRecipeId recipeId = clickable.getInternalId().orElse(null);
+            if (recipeId != null) {
+                return CACHE.values().stream()
+                        .filter(s -> Objects.equals(recipeId, s.getInternalId().orElse(null)))
+                        .findFirst();
+            } else {
+                return Optional.empty();
+            }
+        }
+    }
+
     static {
         Listener.getServerLeavePoint().registerHandler((v) -> {
             resetCache();
@@ -197,10 +195,11 @@ public class RecipeTasks {
         Listener.getPacketPostHandlePoint()
                 .getChannel(RecipeBookAddS2CPacket.class)
                 .registerHandler(RecipeTasks::addRecipe);
-        Listener.getPacketPoint()
+        Listener.getPacketPostHandlePoint()
                 .getChannel(RecipeBookRemoveS2CPacket.class)
                 .registerHandler(RecipeTasks::removeRecipe);
-        Listener.registerSinglePacketListener(
-                SynchronizeRecipesS2CPacket.class, (Consumer<SynchronizeRecipesS2CPacket>) (p) -> resetCache());
+        Listener.getPacketPostHandlePoint()
+                .getChannel(SynchronizeRecipesS2CPacket.class)
+                .registerHandler((Consumer<Event<SynchronizeRecipesS2CPacket>>) (p) -> resetCache());
     }
 }

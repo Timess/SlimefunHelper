@@ -4,6 +4,7 @@
 	"package": "me.matl114.hooks.mixin",
 	"compatibilityLevel": "JAVA_17",
 	"client": [
+		"baritone.BaritoneBetterBlockPosPatchMixin",
 		"baritone.BaritoneChunkPackerFixMixin",
 		"baritone.BaritoneInputOverrideHandlerMixin",
 		"baritone.BaritoneMiningHelperMixin",
@@ -14,8 +15,8 @@
 		"baritone.ElytraProcessMixin",
 		"baritone.InventoryBehaviourMixin",
 		"meteor.BaritoneSettingsMixin",
-		"sodium.SodiumBlockRendererXrayMixin",
 		"sodium.SodiumBlockRenderContextXrayMixin",
+		"sodium.SodiumBlockRendererXrayMixin",
 		"sodium.SodiumDefaultFluidRendererXrayMixin",
 		"sodium.SodiumFluidRendererImplXrayMixin",
 		"sodium.SodiumLightDataAccessXrayMixin",

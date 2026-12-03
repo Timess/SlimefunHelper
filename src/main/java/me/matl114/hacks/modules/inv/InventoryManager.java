@@ -1,5 +1,7 @@
 package me.matl114.hacks.modules.inv;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.function.Consumer;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
@@ -22,6 +24,9 @@ public class InventoryManager extends BaseModule {
     public HandledScreen<?> currentOpenScreen;
     public ScreenHandler currentOpenScreenHandler;
 
+    private static final int MAX_DEQUE_SIZE = 8;
+    private final Deque<ScreenHandler> historyScreens = new ArrayDeque<>();
+
     public static InventoryManager INSTANCE;
 
     public InventoryManager() {
@@ -34,6 +39,7 @@ public class InventoryManager extends BaseModule {
         super.registerAll();
         registerListener(Listener.getPacketPoint().getChannel(OpenScreenS2CPacket.class), this::onOpenScreen);
         registerListener(Listener.getPacketPoint().getChannel(OpenMountScreenS2CPacket.class), this::onOpenMountScreen);
+        registerListener(Listener.getPostOpenHandledScreen(), this::onOpenScreenCreate, Integer.MIN_VALUE);
         registerListener(Listener.getPostOpenHandledScreen(), this::onOpenHandledScreen, Integer.MIN_VALUE);
         registerListener(
                 Listener.getPacketPoint().getChannel(CloseScreenS2CPacket.class),
@@ -46,9 +52,12 @@ public class InventoryManager extends BaseModule {
 
         registerListener(
                 Listener.getPacketPostHandlePoint().getChannel(ScreenHandlerSlotUpdateS2CPacket.class),
-                this::onScreenHandlerSlotUpdate);
+                this::onScreenHandlerSlotUpdate,
+                Integer.MIN_VALUE);
         registerListener(
-                Listener.getPacketPostHandlePoint().getChannel(InventoryS2CPacket.class), this::onInventoryUpdate);
+                Listener.getPacketPostHandlePoint().getChannel(InventoryS2CPacket.class),
+                this::onInventoryUpdate,
+                Integer.MIN_VALUE);
 
         registerListener(Listener.getGameJoinPoint(), this::onGameJoin);
         registerListener(Listener.getServerLeavePoint(), this::resetTrackedScreen);
@@ -104,6 +113,15 @@ public class InventoryManager extends BaseModule {
         }
     }
 
+    private void onOpenScreenCreate(Event<HandledScreen<?>> eventScreen) {
+        if (eventScreen.context != null && eventScreen.context.getScreenHandler() != null) {
+            historyScreens.addLast(eventScreen.context.getScreenHandler());
+        }
+        while (historyScreens.size() > MAX_DEQUE_SIZE) {
+            historyScreens.removeFirst();
+        }
+    }
+
     private void onCloseScreen(Event<CloseScreenS2CPacket> event) {
         if (event.isCancelled()) return;
         int syncId = event.context.getSyncId();
@@ -128,6 +146,22 @@ public class InventoryManager extends BaseModule {
                 && event.context.getSyncId() == handler.syncId) {
             handler.setStackInSlot(event.context.getSlot(), event.context.getRevision(), event.context.getStack());
         }
+        if (player == null || mc.world == null) return;
+        ScreenHandler clientHandler = player.currentScreenHandler;
+        int syncId = event.context.getSyncId();
+        if (mc.interactionManager.getCurrentGameMode().isSurvivalLike()
+                && getCurrentServerScreenHandler(player).syncId != syncId
+                && clientHandler.syncId != syncId
+                && syncId != 0) {
+            // maybe we click too fast that we miss something
+            var pkt = event.context;
+            for (var oldHandler : historyScreens) {
+                if (oldHandler.syncId == syncId) {
+                    oldHandler.setStackInSlot(pkt.getSlot(), pkt.getRevision(), pkt.getStack());
+                    return;
+                }
+            }
+        }
     }
 
     private void onInventoryUpdate(Event<InventoryS2CPacket> event) {
@@ -139,10 +173,27 @@ public class InventoryManager extends BaseModule {
                 && event.context.syncId() == handler.syncId) {
             handler.updateSlotStacks(event.context.revision(), event.context.contents(), event.context.cursorStack());
         }
+        if (player == null || mc.world == null) return;
+        ScreenHandler clientHandler = player.currentScreenHandler;
+        int syncId = event.context.syncId();
+        if (mc.interactionManager.getCurrentGameMode().isSurvivalLike()
+                && getCurrentServerScreenHandler(player).syncId != syncId
+                && clientHandler.syncId != syncId
+                && syncId != 0) {
+            // maybe we click too fast that we miss something
+            var pkt = event.context;
+            for (var oldHandler : historyScreens) {
+                if (oldHandler.syncId == syncId) {
+                    oldHandler.updateSlotStacks(pkt.revision(), pkt.contents(), pkt.cursorStack());
+                    return;
+                }
+            }
+        }
     }
 
     private void onGameJoin() {
         lastSyncId = 0;
+        historyScreens.clear();
         resetTrackedScreen();
     }
 
@@ -161,6 +212,38 @@ public class InventoryManager extends BaseModule {
             callback.accept(fakeScreenHandler);
         } finally {
             player.currentScreenHandler = handler;
+        }
+    }
+
+    public void closeServerScreen() {
+        if (mc.player == null) {
+            return;
+        }
+        var handler = getCurrentServerScreenHandler(mc.player);
+        closeServerScreen(handler.syncId);
+    }
+
+    public void closeServerScreen(int syncId) {
+        if (syncId != mc.player.playerScreenHandler.syncId) {
+            mc.getNetworkHandler().sendPacket(new CloseHandledScreenC2SPacket(syncId));
+            mc.player.currentScreenHandler = mc.player.playerScreenHandler;
+        }
+        // do not close other screen
+        // close screen even if syncId mismatch.
+        if (mc.currentScreen instanceof HandledScreen<?> handledScreen
+                && handledScreen.getScreenHandler().syncId == syncId) {
+            mc.setScreen(null);
+        }
+    }
+
+    public void closeLocalScreen() {
+        var handler = mc.player.currentScreenHandler;
+        mc.getNetworkHandler().sendPacket(new CloseHandledScreenC2SPacket(handler.syncId));
+        mc.player.currentScreenHandler = mc.player.playerScreenHandler;
+        // do not match the handledScreen
+        if (mc.currentScreen instanceof HandledScreen<?> handled
+                && handler.syncId == handled.getScreenHandler().syncId) {
+            mc.setScreen(null);
         }
     }
 }

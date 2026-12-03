@@ -4,9 +4,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import me.matl114.accessors.access.ClientPlayerAccess;
 import me.matl114.accessors.access.PlayerInteractEntityC2SPacketAccess;
 import me.matl114.accessors.access.PlayerMoveC2SPacketAccess;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.PacketManager;
@@ -309,7 +309,7 @@ public class Criticals extends BaseModule implements LegalMovementManager.Moveme
         mc.getNetworkHandler()
                 .sendPacket(VPacket.newPositionAndOnGround(
                         x, y + customInWallJumpPacketHeight.get() * 0.75, z, false, false));
-        ClientPlayerAccess.of(mc.player).resyncPos();
+        ClientPlayerEntityAccess.of(mc.player).resyncPos();
     }
 
     public void onSwing(Event<HandSwingC2SPacket> eventSwing) {
@@ -514,7 +514,7 @@ public class Criticals extends BaseModule implements LegalMovementManager.Moveme
                         storedRotation1205 = mc.player.getRotationVector();
                         PlayerStateManager.INSTANCE.restoreLastRotation(mc.player);
                     }
-                    ClientPlayerAccess.of(mc.player).resyncPos();
+                    ClientPlayerEntityAccess.of(mc.player).resyncPos();
                 }
             }
         }

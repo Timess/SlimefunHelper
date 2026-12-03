@@ -40,12 +40,19 @@ import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.waypoint.TrackedWaypoint;
 
+/** Client-world helpers for prediction, waypoints, chunk data, block breaking, and spawn checks. */
 public class WorldUtils {
     private static final MinecraftClient mc = MinecraftClient.getInstance();
 
+    /** Flags used to restore predicted block states without physics updates. */
     public static final int UPDATE_BLOCK_NO_PHYSICS = 2 | 16 | 512;
 
-    // The action must not destroy or replace existing block entities.
+    /**
+     * Runs {@code action} under a temporary pending-update sequence and returns positions whose
+     * resulting state differs from the recorded pending state, mapped to the predicted state. The
+     * pending sequence and changed blocks are restored before return; the action must not destroy
+     * or replace existing block entities.
+     */
     public static Map<BlockPos, BlockState> predictSequencedAction(Runnable action) {
         ClientWorld world = mc.world;
         var manager = world.getPendingUpdateManager();
@@ -81,6 +88,12 @@ public class WorldUtils {
         return predictedStates;
     }
 
+    /**
+     * Temporarily applies the pending block states recorded for {@code sequence}, predicts
+     * {@code action}, and restores block states, block entities, and sequence data before returning
+     * the predicted changed positions and states. The action must not destroy or replace existing
+     * block entities.
+     */
     public static Map<BlockPos, BlockState> predictActionAtSequence(int sequence, Runnable action) {
         ClientWorld world = mc.world;
         var manager = world.getPendingUpdateManager();
@@ -137,6 +150,7 @@ public class WorldUtils {
         }
     }
 
+    /** Returns whether the worlds are identical or have the same dimension registry identifier. */
     public static boolean areWorldEquals(ClientWorld world1, ClientWorld world2) {
         return world1 == world2
                 || (world1 != null
@@ -146,12 +160,18 @@ public class WorldUtils {
                                 world2.getRegistryKey().getValue()));
     }
 
+    /** Streams player names from the current network player list. */
     public static Stream<String> getPlayerListNames() {
         return mc.getNetworkHandler().getPlayerList().stream()
                 .map(PlayerListEntry::getProfile)
                 .map(VRecord::getName);
     }
 
+    /**
+     * Streams names associated with tracked waypoint sources. A UUID source contributes its UUID
+     * string and, when online, the corresponding player name; a name source contributes the source
+     * name and may also contribute a resolved player name.
+     */
     public static Stream<String> getWaypointNames() {
 
         return getWaypointInternal()
@@ -181,6 +201,7 @@ public class WorldUtils {
         return waypoints.stream();
     }
 
+    /** Returns the local player's tracked waypoints translated to this utility's waypoint records. */
     public static Stream<Waypoint> getWaypoints() {
         return getWaypointInternal().map(WorldUtils::translate);
     }
@@ -209,6 +230,11 @@ public class WorldUtils {
         return new Waypoint(either, configNbt, data);
     }
 
+    /**
+     * Scans the chunk's X/Z bounds and its vertical range through the highest non-empty section,
+     * retaining positions accepted by {@code predicate}. The returned map preserves scan order and
+     * maps each matching position to its block state.
+     */
     public static Map<BlockPos, BlockState> scannChunk(Chunk chunk, BiPredicate<BlockPos, BlockState> predicate) {
         ChunkPos chunkPos = chunk.getPos();
         int minX = chunkPos.getStartX();
@@ -234,6 +260,11 @@ public class WorldUtils {
         return stateMap;
     }
 
+    /**
+     * Finds the first tracked waypoint whose display name matches {@code lookup}, case-insensitively.
+     * If the lookup resolves to an online player, its UUID is also tried; returns {@code null} if
+     * no waypoint matches.
+     */
     public static Waypoint getWaypoint(String lookup) {
         String optionalUid;
         PlayerListEntry entry = mc.getNetworkHandler().getPlayerListEntry(lookup);
@@ -249,7 +280,12 @@ public class WorldUtils {
                 .orElse(null);
     }
 
-    /** Uses the attribute snapshot when attributeSwap is true, otherwise the supplied tool's attributes. */
+    /**
+     * Calculates the player's per-tick block-breaking delta before hardness division. Applies the
+     * tool speed, mining efficiency, haste/fatigue, block-break speed, submerged speed, and airborne
+     * penalties; {@code attributeSwap} selects the cached attribute snapshot instead of recalculating
+     * attributes with the supplied tool.
+     */
     public static float getPlayerBlockBreakingSpeedWithCanMineMultiply(
             PlayerEntity player, BlockState state, ItemStack stack, boolean attributeSwap) {
         float f = stack.getMiningSpeedMultiplier(state);
@@ -289,15 +325,18 @@ public class WorldUtils {
         return f / i;
     }
 
+    /** Calculates the local player's block-breaking delta using their current main-hand stack. */
     public static float calcBlockBreakingDelta(BlockState state, BlockView world, BlockPos pos) {
         return calcBlockBreakingDelta(state, world, pos, mc.player, mc.player.getMainHandStack());
     }
 
+    /** Calculates block-breaking delta for the player/tool pair using the configured attribute-swap option. */
     public static float calcBlockBreakingDelta(
             BlockState state, BlockView world, BlockPos pos, PlayerEntity player, ItemStack tool) {
         return calcBlockBreakingDelta(state, world, pos, player, tool, ServerFeature.INSTANCE.attributeSwap.get());
     }
 
+    /** Calculates block-breaking delta for the player/tool pair using the selected attribute source. */
     public static float calcBlockBreakingDelta(
             BlockState state,
             BlockView world,
@@ -309,6 +348,7 @@ public class WorldUtils {
         return calcBlockBreakingDelta(state, world, pos, playerBreakSpeed);
     }
 
+    /** Returns zero for unbreakable hardness ({@code -1}); otherwise returns speed divided by hardness. */
     public static float calcBlockBreakingDelta(
             BlockState state, BlockView world, BlockPos pos, float playerBreakSpeed) {
         float f = state.getHardness(world, pos);
@@ -323,29 +363,38 @@ public class WorldUtils {
         return !state.isToolRequired() || stack.isSuitableFor(state);
     }
 
+    /** Converts block coordinates to chunk coordinates and checks whether that client-world chunk is loaded. */
     public static boolean isServerChunkLoaded(BlockPos pos) {
         return isServerChunkLoaded(
                 ChunkSectionPos.getSectionCoord(pos.getX()), ChunkSectionPos.getSectionCoord(pos.getZ()));
     }
 
+    /** Converts block X/Z coordinates to chunk coordinates and checks whether that client-world chunk is loaded. */
     public static boolean isServerPosLoaded(int blockPosX, int blockPosZ) {
 
         return isServerChunkLoaded(
                 ChunkSectionPos.getSectionCoord(blockPosX), ChunkSectionPos.getSectionCoord(blockPosZ));
     }
 
+    /** Alias for {@link #isChunkLoaded(int, int)} using chunk coordinates. */
     public static boolean isServerChunkLoaded(int chunkX, int chunkZ) {
         return isChunkLoaded(chunkX, chunkZ);
     }
 
+    /** Converts the block position to chunk coordinates and tests the current client world. */
     public static boolean isChunkLoaded(BlockPos pos) {
         return isChunkLoaded(ChunkSectionPos.getSectionCoord(pos.getX()), ChunkSectionPos.getSectionCoord(pos.getZ()));
     }
 
+    /** Returns whether the current client world's chunk manager has the specified chunk loaded. */
     public static boolean isChunkLoaded(int chunkX, int chunkZ) {
         return mc.world.getChunkManager().isChunkLoaded(chunkX, chunkZ);
     }
 
+    /**
+     * Tests whether a water source could be infinite at {@code pos}: at least two horizontal
+     * neighbors must be still water, and the block below must be solid or still water.
+     */
     public static boolean isInfiniteWater(World world, BlockPos pos) {
         int stillSourceCount = 0;
         for (Direction direction : Direction.Type.HORIZONTAL) {
@@ -363,6 +412,10 @@ public class WorldUtils {
         return downState.isSolid() || (downFluid.isOf(Fluids.WATER) && downFluid.isStill());
     }
 
+    /**
+     * Checks the support block, entity spawn box, and vanilla clear-for-spawn rules at {@code pos}
+     * and the block above it for the requested entity type.
+     */
     public static boolean canEntitySpawnAt(World world, BlockPos pos, EntityType<?> type) {
         BlockState state = world.getBlockState(pos);
         BlockState upState = world.getBlockState(pos.up());
@@ -374,22 +427,30 @@ public class WorldUtils {
                 && SpawnHelper.isClearForSpawn(world, pos.up(), upState, upState.getFluidState(), type);
     }
 
+    /** A tracked waypoint source, its serialized configuration, and decoded position/direction data. */
     @Getter
     @AllArgsConstructor
     public static class Waypoint {
+        /** UUID or source name used to identify the waypoint owner. */
         Either<UUID, String> source;
+        /** Waypoint configuration encoded through Minecraft's waypoint config codec. */
         NbtCompound config;
+        /** Decoded location, chunk, direction, or empty waypoint payload. */
         WaypointData data;
 
+        /** Returns the UUID string or source name carried by this waypoint. */
         public String getDisplayName() {
             return getSource().map(UUID::toString, Function.identity());
         }
     }
 
+    /** Decoded payload variants for position, chunk, direction, or empty tracked waypoints. */
     public static sealed interface WaypointData
             permits WaypointData.Pos, WaypointData.Chunk, WaypointData.Direction, WaypointData.Empty {
+        /** Returns the stable type label used by the decoded waypoint variant. */
         public String getTypeName();
 
+        /** A waypoint at a world-space position. */
         public record Pos(Vec3d pos) implements WaypointData {
 
             @Override
@@ -398,6 +459,7 @@ public class WorldUtils {
             }
         }
 
+        /** A waypoint identifying a chunk. */
         public record Chunk(ChunkPos pos) implements WaypointData {
             @Override
             public String getTypeName() {
@@ -405,6 +467,7 @@ public class WorldUtils {
             }
         }
 
+        /** A direction-only waypoint carrying its stored azimuth. */
         public record Direction(float azimuth) implements WaypointData {
 
             @Override
@@ -413,6 +476,7 @@ public class WorldUtils {
             }
         }
 
+        /** Waypoint payload type for data values not represented by another variant. */
         public record Empty() implements WaypointData {
             @Override
             public String getTypeName() {
@@ -420,6 +484,7 @@ public class WorldUtils {
             }
         }
 
+        /** Shared empty waypoint payload. */
         public static WaypointData EMPTY = new Empty();
     }
 }

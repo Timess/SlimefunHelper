@@ -27,6 +27,8 @@ public interface Constants {
 
     public static final Identifier EDITOR_SPRITE = MainPlugin.identifier("gui/editor");
 
+    public static final Identifier RUN_SPRITE = MainPlugin.identifier("gui/run");
+
     public static final Identifier REMOVE_SPRITE = MainPlugin.identifier("gui/remove");
 
     public static final Identifier SHIFT_UP_SPRITE = MainPlugin.identifier("gui/move_up");

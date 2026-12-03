@@ -18,7 +18,13 @@ import net.minecraft.loot.condition.LootCondition;
 import net.minecraft.registry.entry.RegistryEntry;
 import org.apache.commons.lang3.mutable.MutableFloat;
 
+/** Helpers for applying enchantment effects and partially evaluating their loot conditions. */
 public class EnchantmentUtils {
+    /**
+     * Applies {@code consumer} in the order enchantments are visited on {@code stack}, starting
+     * from {@code baseValue}. The returned value is the final accumulator; each callback receives
+     * the previous value, the enchantment entry, and its level.
+     */
     public static float calculate(ItemStack stack, Calculator<Float> consumer, float baseValue) {
         MutableFloat mutableFloat = new MutableFloat(baseValue);
         EnchantmentHelper.forEachEnchantment(stack, (enchantment, level) -> {
@@ -27,6 +33,11 @@ public class EnchantmentUtils {
         return mutableFloat.getValue();
     }
 
+    /**
+     * Applies {@code consumer} to enchantments active on the entity, starting from
+     * {@code baseValue}. The returned value is the final accumulator; callbacks also receive the
+     * item stack and equipment slot associated with each enchantment.
+     */
     public static float calculate(LivingEntity stack, ContextAwareCalculator<Float> consumer, float baseValue) {
         MutableFloat mutableFloat = new MutableFloat(baseValue);
         EnchantmentHelper.forEachEnchantment(stack, (enchantment, level, context) -> {
@@ -36,6 +47,11 @@ public class EnchantmentUtils {
         return mutableFloat.getValue();
     }
 
+    /**
+     * Applies {@code consumer} to enchantments on the supplied equipment stacks, starting from
+     * {@code baseValue}. Enchantments are included only when they match the map entry's equipment
+     * slot. The returned value is the final accumulator.
+     */
     public static float calculate(
             Map<EquipmentSlot, ItemStack> slotItemStackMap, ContextAwareCalculator<Float> consumer, float baseValue) {
         MutableFloat mutableFloat = new MutableFloat(baseValue);
@@ -49,6 +65,10 @@ public class EnchantmentUtils {
         return mutableFloat.getValue();
     }
 
+    /**
+     * Partially evaluates an effect entry's requirements. An entry with no requirements matches;
+     * otherwise its condition is evaluated by {@link #matchPartialCondition(LootCondition, Predicate)}.
+     */
     public static boolean matchPartialCondition(
             EnchantmentEffectEntry<?> effectEntry, Predicate<LootCondition> testCondition) {
         if (effectEntry.requirements().isEmpty()) {
@@ -59,6 +79,10 @@ public class EnchantmentUtils {
         }
     }
 
+    /**
+     * Recursively evaluates {@code AllOf}, {@code AnyOf}, and inverted conditions, passing other
+     * condition types to {@code testCondition}. The predicate's result is used for each leaf.
+     */
     public static boolean matchPartialCondition(LootCondition condition, Predicate<LootCondition> testCondition) {
         if (condition instanceof AllOfLootCondition allOf) {
             return allOf.terms.stream().allMatch(s -> matchPartialCondition(s, testCondition));
@@ -88,10 +112,12 @@ public class EnchantmentUtils {
     }
 
     public interface Calculator<T> {
+        /** Returns the updated accumulator for one enchantment and its level. */
         public T calculate(T current, RegistryEntry<Enchantment> enchantment, int level);
     }
 
     public interface ContextAwareCalculator<T> {
+        /** Returns the updated accumulator, with the stack and nullable equipment slot in context. */
         public T calculate(
                 T current,
                 RegistryEntry<Enchantment> enchantment,

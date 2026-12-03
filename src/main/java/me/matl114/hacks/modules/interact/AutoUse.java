@@ -11,13 +11,14 @@ import me.matl114.hacks.utils.config.Regex;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.*;
 import me.matl114.managers.input.MultiKeyBind;
-import me.matl114.utils.ChatUtils;
 import me.matl114.utils.Debug;
 import me.matl114.versioned.api.VItem;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.*;
 import net.minecraft.registry.Registries;
+import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 import net.minecraft.util.Hand;
 
 public class AutoUse extends BaseModule {
@@ -109,7 +110,10 @@ public class AutoUse extends BaseModule {
                         mc.options.useKey.setPressed(true);
                         if (log.get()) {
                             Debug.chat(
-                                    ChatUtils.stringToText("&c[Use] &fStart to use"),
+                                    Text.translatable("message.module.auto-use.start.prefix")
+                                            .formatted(Formatting.RED),
+                                    Text.translatable("message.module.auto-use.start.action")
+                                            .formatted(Formatting.WHITE),
                                     VItem.getInstance().getFormattedName(mc.player.getActiveItem()));
                         }
                     } else {

@@ -26,7 +26,6 @@ import net.minecraft.entity.EntityType;
 import net.minecraft.entity.SpawnGroup;
 import net.minecraft.registry.Registries;
 import net.minecraft.text.Text;
-import net.minecraft.util.Colors;
 import net.minecraft.util.Identifier;
 import oshi.util.tuples.Triplet;
 
@@ -155,11 +154,11 @@ public class EntityTypeEntrySetScreen extends ConfirmingBigScreen {
         Identifier identifier = Registries.ENTITY_TYPE.getId(entityType);
         RenderHandler render = RegistryDisplays.of(
                 Registries.ENTITY_TYPE, entityType, RegistryDisplays.getDisplay(entityType), identifier);
-        render = render.combineRender((element, context, mouseX, mouseY, delta, alpha, shouldHighlight) -> {
-            if (isEntitySelected(group, entityType)) {
-                RenderHandler.drawHighLightBox(context, -contentX, 0, WIDTH, ROW_HEIGHT, Colors.WHITE);
-            }
-        });
+        DrawableWidget selectBackground = ExecutableWidget.instance(0, 0, WIDTH, ROW_HEIGHT)
+                .setElementHandler(factory.createSelectBackground(
+                        ValueAccessor.of(() -> isEntitySelected(group, entityType), selected -> {
+                            if (selected != isEntitySelected(group, entityType)) toggleEntity(group, entityType);
+                        })));
         DrawableWidget selectionButton = ExecutableWidget.instance(
                         1, (ROW_HEIGHT - buttonSize) / 2, buttonSize, buttonSize)
                 .setElementHandler(factory.createButton(
@@ -178,6 +177,7 @@ public class EntityTypeEntrySetScreen extends ConfirmingBigScreen {
                 WIDTH - contentX,
                 ROW_HEIGHT);
         return new SubScreenWidget(0, 0, WIDTH, ROW_HEIGHT)
+                .addDrawableChild(selectBackground)
                 .addDrawableChild(selectionButton)
                 .addDrawableChild(entry);
     }

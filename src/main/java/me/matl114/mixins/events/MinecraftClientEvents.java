@@ -353,10 +353,15 @@ public abstract class MinecraftClientEvents {
                 re.cancel();
                 Listener.getPreHandleInputEvents().handleValue(re);
                 if (!re.isCancelled()) {
+                    Screen screen = currentScreen;
+                    currentScreen = null;
                     try {
                         duringOpenScreenInputEvent = true;
                         handleInputEvents();
                     } finally {
+                        if (currentScreen == null) {
+                            currentScreen = screen;
+                        }
                         duringOpenScreenInputEvent = false;
                     }
                 } else {
@@ -375,20 +380,7 @@ public abstract class MinecraftClientEvents {
             }
         }
     }
-    // avoid screen interact issues
-    @ModifyExpressionValue(
-            method = "handleInputEvents",
-            at =
-                    @At(
-                            value = "FIELD",
-                            target =
-                                    "Lnet/minecraft/client/MinecraftClient;currentScreen:Lnet/minecraft/client/gui/screen/Screen;"))
-    private Screen onOverrideScreenValue(Screen original) {
-        if (duringOpenScreenInputEvent) {
-            return null;
-        }
-        return original;
-    }
+
     // avoid screen interact issues and lock mouse issues
     @ModifyExpressionValue(
             method = "handleInputEvents",

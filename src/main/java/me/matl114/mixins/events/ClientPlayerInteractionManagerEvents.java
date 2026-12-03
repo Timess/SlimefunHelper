@@ -1,5 +1,6 @@
 package me.matl114.mixins.events;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -7,8 +8,10 @@ import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import java.util.ArrayDeque;
 import java.util.Optional;
 import me.matl114.accessors.access.PlayerInteractBlockC2SPacketAccess;
+import me.matl114.accessors.events.PlayerEntityAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
+import me.matl114.events.impl.RecipeClickableImpl;
 import me.matl114.events.impl.SlotClickAction;
 import me.matl114.events.impl.UseItem;
 import me.matl114.events.impl.UseItemOnBlock;
@@ -25,6 +28,7 @@ import net.minecraft.item.BlockItem;
 import net.minecraft.item.ItemPlacementContext;
 import net.minecraft.item.ItemStack;
 import net.minecraft.recipe.NetworkRecipeId;
+import net.minecraft.screen.ScreenHandler;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.stat.StatHandler;
 import net.minecraft.util.ActionResult;
@@ -53,7 +57,7 @@ public abstract class ClientPlayerInteractionManagerEvents {
 
     @Inject(method = "clickRecipe", at = @At("HEAD"))
     public void onClickRecipe(int syncId, NetworkRecipeId recipeId, boolean craftAll, CallbackInfo ci) {
-        Listener.getClickCraftingRecipe().broadcast(recipeId);
+        Listener.getClickCraftingRecipe().broadcast(new RecipeClickableImpl(recipeId));
     }
 
     @Inject(
@@ -196,23 +200,41 @@ public abstract class ClientPlayerInteractionManagerEvents {
             re.setValue(true);
         }
     }
-
-    @Inject(method = "clickSlot", at = @At("HEAD"), cancellable = true)
-    public void onClickSlot(
-            int syncId, int slotId, int button, SlotActionType actionType, PlayerEntity player, CallbackInfo ci) {
-        Event<SlotClickAction> eventClickSlot =
-                new Event<>(new SlotClickAction(actionType, syncId, slotId, button), true, false);
-        Listener.getPreClickSlot().handleValue(eventClickSlot);
-        if (eventClickSlot.isCancelled()) {
-            ci.cancel();
-            return;
+    // inject using wrapper to adapt CurrentServerHandler interface, and adapt viafabric
+    @WrapMethod(method = "clickSlot")
+    private void onClickSlotWrapper(
+            int syncId,
+            int slotId,
+            int button,
+            SlotActionType actionType,
+            PlayerEntity player,
+            Operation<Void> original) {
+        ScreenHandler handler = player.currentScreenHandler;
+        ScreenHandler realHandler = PlayerEntityAccess.of(player).getCurrentServerHandler();
+        if (realHandler != handler && handler.syncId != syncId) {
+            // fix with the right syncId
+            // only fix mismatched, because outer might change currentScreenHandler to match the syncId
+            player.currentScreenHandler = realHandler;
+        } else {
+            handler = null;
         }
-    }
-
-    @Inject(method = "clickSlot", at = @At("RETURN"))
-    public void onClickSlotPost(
-            int syncId, int slotId, int button, SlotActionType actionType, PlayerEntity player, CallbackInfo ci) {
-        Listener.getPostClickSlot().broadcast(new SlotClickAction(actionType, syncId, slotId, button));
+        try {
+            Event<SlotClickAction> eventClickSlot =
+                    new Event<>(new SlotClickAction(actionType, syncId, slotId, button), true, false);
+            Listener.getPreClickSlot().handleValue(eventClickSlot);
+            if (eventClickSlot.isCancelled()) {
+                return;
+            }
+            try {
+                original.call(syncId, slotId, button, actionType, player);
+            } finally {
+                Listener.getPostClickSlot().broadcast(new SlotClickAction(actionType, syncId, slotId, button));
+            }
+        } finally {
+            if (handler != null) {
+                player.currentScreenHandler = handler;
+            }
+        }
     }
 
     @Inject(

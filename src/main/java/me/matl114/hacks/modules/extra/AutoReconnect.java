@@ -62,13 +62,14 @@ public class AutoReconnect extends BaseModule {
             widget.addDrawableChild(ExecutableWidget.instance(0, 25, 200, 20)
                     .setElementHandler(new ButtonElement(
                             (el -> enable.get()
-                                    ? Text.literal(
-                                            "Toggle Auto reconnect off (%d sec)".formatted(Math.max(counter, 0) / 20))
-                                    : Text.literal("Toggle Auto reconnect on")),
+                                    ? Text.translatable(
+                                            "widget.module.auto-reconnect.toggle-off", Math.max(counter, 0) / 20)
+                                    : Text.translatable("widget.module.auto-reconnect.toggle-on")),
                             ButtonAction.run(enable::toggle))));
             widget.addDrawableChild(ExecutableWidget.instance(0, 0, 200, 20)
-                    .setElementHandler(
-                            new ButtonElement(TextProvider.of(Text.literal("Reconnect")), ButtonAction.run(() -> {
+                    .setElementHandler(new ButtonElement(
+                            TextProvider.of(Text.translatable("widget.module.auto-reconnect.reconnect")),
+                            ButtonAction.run(() -> {
                                 if (enable.get() && counter > 0) {
                                     counter = 0;
                                 } else {

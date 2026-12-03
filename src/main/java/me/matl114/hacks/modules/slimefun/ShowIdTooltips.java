@@ -14,7 +14,6 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtInt;
 import net.minecraft.nbt.NbtIntArray;
-import net.minecraft.text.MutableText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 
@@ -57,15 +56,18 @@ public class ShowIdTooltips extends BaseModule {
             if (!found) {
                 lore.add(SLIMEFUN_MODID);
             }
-            lore.add(Text.literal("粘液物品ID: ")
-                    .formatted(Formatting.GRAY)
-                    .append(Text.literal(id).formatted(Formatting.GREEN)));
+            lore.add(Text.translatable(
+                            "message.module.show-id-tooltips.slimefun-id",
+                            Text.translatable("message.module.show-id-tooltips.value", id)
+                                    .formatted(Formatting.GREEN))
+                    .formatted(Formatting.GRAY));
             handleGCEInfo(id, stack, lore);
             handleCLTInfo(id, stack, lore);
         }
     }
 
-    protected static final Text SLIMEFUN_MODID = Text.literal("Slimefun").formatted(Formatting.BLUE);
+    protected static final Text SLIMEFUN_MODID =
+            Text.translatable("message.module.show-id-tooltips.slimefun-modid").formatted(Formatting.BLUE);
 
     protected static String GCE_CHICKEN_PATH = "geneticchickengineering:gce_pocket_chicken_dna";
     protected static char[] GCE_GENE_DISPLAY_L = new char[] {'b', 'c', 'd', 'f', 's', 'w'};
@@ -89,9 +91,11 @@ public class ShowIdTooltips extends BaseModule {
                                 sb.append("??");
                             }
                         }
-                        lores.add(Text.literal("基因工程: ")
-                                .formatted(Formatting.GRAY)
-                                .append(Text.literal(sb.toString()).formatted(Formatting.DARK_PURPLE)));
+                        lores.add(Text.translatable(
+                                        "message.module.show-id-tooltips.genetic-engineering",
+                                        Text.translatable("message.module.show-id-tooltips.value", sb.toString())
+                                                .formatted(Formatting.DARK_PURPLE))
+                                .formatted(Formatting.GRAY));
                     }
                 } catch (Throwable e) {
                 }
@@ -107,7 +111,8 @@ public class ShowIdTooltips extends BaseModule {
     public static void handleCLTInfo(String sfid, ItemStack stack, List<Text> lores) {
         if (sfid.startsWith("CLT_PLANT")) {
             if (stack != null && ItemStackUtils.hasCustomData(stack)) {
-                MutableText info = Text.literal("农耕工艺: [").formatted(Formatting.GRAY);
+                Text info = Text.translatable("message.module.show-id-tooltips.crop-info.empty")
+                        .formatted(Formatting.GRAY);
                 NbtCompound tag = getBukkitValueReadOnly(stack);
                 if (tag != null) {
                     try {
@@ -117,23 +122,51 @@ public class ShowIdTooltips extends BaseModule {
                                 int level = nbt.get(CLT_SEED_DROP_PATH) instanceof NbtInt it ? it.intValue() : 0;
                                 int speed = nbt.get(CLT_SEED_GROWTH_PATH) instanceof NbtInt it ? it.intValue() : 0;
                                 int strength = nbt.get(CLT_SEED_STRENGTH_PATH) instanceof NbtInt it ? it.intValue() : 0;
-                                info.append(Text.literal("等级: ").formatted(Formatting.YELLOW));
-                                info.append(Text.literal(String.valueOf(level)).formatted(Formatting.GRAY));
-                                info.append(Text.literal(" 速率: ").formatted(Formatting.YELLOW));
-                                info.append(Text.literal(String.valueOf(speed)).formatted(Formatting.GRAY));
-                                info.append(Text.literal(" 强度: ").formatted(Formatting.YELLOW));
-                                info.append(
-                                        Text.literal(String.valueOf(strength)).formatted(Formatting.GRAY));
+                                info = Text.translatable(
+                                                "message.module.show-id-tooltips.crop-info.values",
+                                                Text.translatable(
+                                                                "message.module.show-id-tooltips.crop-info.level",
+                                                                Text.translatable(
+                                                                                "message.module.show-id-tooltips.value",
+                                                                                level)
+                                                                        .formatted(Formatting.GRAY))
+                                                        .formatted(Formatting.YELLOW),
+                                                Text.translatable(
+                                                                "message.module.show-id-tooltips.crop-info.speed",
+                                                                Text.translatable(
+                                                                                "message.module.show-id-tooltips.value",
+                                                                                speed)
+                                                                        .formatted(Formatting.GRAY))
+                                                        .formatted(Formatting.YELLOW),
+                                                Text.translatable(
+                                                                "message.module.show-id-tooltips.crop-info.strength",
+                                                                Text.translatable(
+                                                                                "message.module.show-id-tooltips.value",
+                                                                                strength)
+                                                                        .formatted(Formatting.GRAY))
+                                                        .formatted(Formatting.YELLOW))
+                                        .formatted(Formatting.GRAY);
                             }
 
                         } else {
-                            info.append(Text.literal("未初始化属性").formatted(Formatting.RED));
+                            info = Text.translatable(
+                                            "message.module.show-id-tooltips.crop-info.status",
+                                            Text.translatable(
+                                                            "message.module.show-id-tooltips.crop-info.not-initialized")
+                                                    .formatted(Formatting.RED))
+                                    .formatted(Formatting.GRAY);
                         }
                     } catch (Throwable e) {
-                        info.append(Text.literal("数据错误").formatted(Formatting.RED));
+                        info = Text.translatable(
+                                        "message.module.show-id-tooltips.crop-info.status",
+                                        Text.translatable("message.module.show-id-tooltips.crop-info.error")
+                                                .formatted(Formatting.RED))
+                                .formatted(Formatting.GRAY);
                     }
+                } else {
+                    info = Text.translatable("message.module.show-id-tooltips.crop-info.empty")
+                            .formatted(Formatting.GRAY);
                 }
-                info.append(Text.literal("]").formatted(Formatting.GRAY));
                 lores.add(info);
             }
         }

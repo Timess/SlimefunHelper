@@ -7,6 +7,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import me.matl114.accessors.access.ClientAccess;
 import me.matl114.hacks.InteractionTasks;
 import me.matl114.hacks.InvTasks;
+import me.matl114.hacks.ResourceTasks;
 import me.matl114.hacks.modules.combat.CombatExtra;
 import me.matl114.hacks.modules.interact.InteractExtra;
 import me.matl114.hacks.modules.inv.InvExtra;
@@ -24,6 +25,7 @@ import net.minecraft.client.option.GameOptions;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.Window;
 import net.minecraft.item.ItemStack;
+import net.minecraft.resource.ResourcePackProvider;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.HitResult;
@@ -40,6 +42,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Environment(EnvType.CLIENT)
 @Mixin(MinecraftClient.class)
 public abstract class MinecraftClientMixin implements Cloneable, ClientAccess {
+
+    @ModifyArg(
+            method = "<init>",
+            at =
+                    @At(
+                            value = "INVOKE",
+                            target =
+                                    "Lnet/minecraft/resource/ResourcePackManager;<init>([Lnet/minecraft/resource/ResourcePackProvider;)V"),
+            index = 0)
+    private ResourcePackProvider[] addLocalAssetsProvider(ResourcePackProvider[] providers) {
+        return ResourceTasks.addLocalAssetsProvider(providers, ((MinecraftClient) (Object) this).runDirectory.toPath());
+    }
 
     @Shadow
     @Nullable
@@ -246,6 +260,13 @@ public abstract class MinecraftClientMixin implements Cloneable, ClientAccess {
             return clone;
         } catch (CloneNotSupportedException e) {
             throw new AssertionError();
+        }
+    }
+
+    @Inject(method = "getTargetMillisPerTick", at = @At("RETURN"), cancellable = true)
+    private void onTimerMillisPerTick(float millis, CallbackInfoReturnable<Float> cir) {
+        if (me.matl114.hacks.modules.extra.Timer.INSTANCE != null) {
+            cir.setReturnValue(me.matl114.hacks.modules.extra.Timer.INSTANCE.modifyMillisPerTick(cir.getReturnValue()));
         }
     }
 

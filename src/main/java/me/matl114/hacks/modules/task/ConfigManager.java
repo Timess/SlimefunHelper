@@ -797,7 +797,7 @@ public class ConfigManager extends BaseModule {
     private List<BaseModule> readModuleArguments(me.matl114.utils.commands.params.ArgumentReader argsReader) {
         Map<String, BaseModule> moduleMap = HackModules.getModuleGroups().stream()
                 .flatMap(s -> s.getModules().stream())
-                .collect(Collectors.toMap(s -> s.getName().toLowerCase(Locale.ROOT), b -> b));
+                .collect(Collectors.toMap(s -> s.getName().toLowerCase(Locale.ROOT), b -> b, (a1, a2) -> a1));
         List<BaseModule> result = new ArrayList<>();
         for (String moduleName : argsReader.getRemainingArgs()) {
             if (moduleName != null && !moduleName.isBlank()) {

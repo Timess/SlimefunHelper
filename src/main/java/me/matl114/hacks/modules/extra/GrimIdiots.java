@@ -29,7 +29,6 @@ import me.matl114.managers.Configs;
 import me.matl114.managers.Tasks;
 import me.matl114.managers.config.*;
 import me.matl114.managers.input.MultiKeyBind;
-import me.matl114.utils.Debug;
 import me.matl114.utils.InventoryUtils;
 import me.matl114.utils.collections.FlagEntry;
 import net.minecraft.block.BlockWithEntity;
@@ -40,8 +39,6 @@ import net.minecraft.item.BlockItem;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.tag.BlockTags;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
@@ -179,7 +176,7 @@ public class GrimIdiots extends BaseModule {
         String missing = !grimDisabler && !dupRot
                 ? "Disabler 当前不是 GRIM，且 ViaFabricPlus 不支持 DupRot"
                 : !grimDisabler ? "Disabler 当前不是 GRIM" : "ViaFabricPlus 不支持 DupRot";
-        Debug.chat(Text.literal("[GrimIdiots] " + missing + "；仍继续执行").formatted(Formatting.YELLOW));
+        logI18N("message.module.grim-idiots.missing-dependencies-continue", missing);
     }
 
     private void enqueueAirTStructure(

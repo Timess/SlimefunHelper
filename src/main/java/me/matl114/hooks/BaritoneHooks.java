@@ -7,6 +7,9 @@ import baritone.api.event.events.ChatEvent;
 import baritone.api.event.events.RotationMoveEvent;
 import baritone.api.event.listener.AbstractGameEventListener;
 import baritone.api.pathing.goals.*;
+import baritone.api.process.IBaritoneProcess;
+import baritone.api.process.PathingCommand;
+import baritone.api.process.PathingCommandType;
 import baritone.api.utils.BetterBlockPos;
 import baritone.process.ElytraProcess;
 import baritone.process.elytra.ElytraBehavior;
@@ -31,6 +34,7 @@ import me.matl114.hacks.utils.move.Rotation;
 import me.matl114.hacks.utils.move.goal.*;
 import me.matl114.hacks.utils.move.goal.GoalNear;
 import me.matl114.hooks.impl.baritone.*;
+import me.matl114.managers.Tasks;
 import me.matl114.utils.config.ValueAccessor;
 import net.minecraft.block.Block;
 import net.minecraft.client.MinecraftClient;
@@ -95,6 +99,12 @@ public abstract class BaritoneHooks implements IHooks {
 
     public abstract boolean isBaritoneGoalPathingActive();
 
+    /**
+     * Whether Baritone drives the player's movement keys right now: while it walks a path its InputOverrideHandler
+     * replaces player.input with baritone.utils.PlayerMovementInput, and puts the keyboard input back when it stops.
+     */
+    public abstract boolean isBaritoneControllingMovement();
+
     public abstract void cancelBaritone();
 
     public abstract String getCommandPrefix();
@@ -103,10 +113,34 @@ public abstract class BaritoneHooks implements IHooks {
 
     public abstract boolean isBaritoneVersionSupported();
 
+    public abstract boolean startMine(Collection<Block> blocks);
+
+    public abstract boolean isMineProcessActive();
+
+    public abstract void stopMine();
+
+    /**
+     * Pauses Baritone (a temporary REQUEST_PAUSE process, like Baritone's own pause command) for at most
+     * {@code ticks} client ticks; the pause ends by itself after that, so a caller that never resets cannot leave
+     * Baritone paused. Active processes (mining, goals) keep their state and continue after the pause. A later call
+     * replaces the end tick.
+     */
+    public abstract void setPausing(int ticks);
+
+    /** Ends a pause started by {@link #setPausing(int)} at once. */
+    public abstract void resetPausing();
+
+    /** A pause set by {@link #setPausing(int)} is in effect. */
+    public abstract boolean isPausing();
+
     @Getter
     @Cancelable
     @ExtraArgs({BaritoneLanding.class})
     public static final EventChannel<BaritoneFuture> landingEvent = new EventChannel<>();
+
+    @Getter
+    @Cancelable
+    public static final EventChannel<BlockPos> elytraPrePathingEvent = new EventChannel<>();
 
     @Getter
     @Broadcast
@@ -291,6 +325,88 @@ public abstract class BaritoneHooks implements IHooks {
         }
 
         @Override
+        public boolean startMine(Collection<Block> blocks) {
+            if (blocks.isEmpty()) {
+                return false;
+            }
+            BaritoneAPI.getProvider().getPrimaryBaritone().getMineProcess().mine(0, blocks.toArray(Block[]::new));
+            return true;
+        }
+
+        @Override
+        public boolean isMineProcessActive() {
+            return BaritoneAPI.getProvider()
+                    .getPrimaryBaritone()
+                    .getMineProcess()
+                    .isActive();
+        }
+
+        @Override
+        public void stopMine() {
+            BaritoneAPI.getProvider().getPrimaryBaritone().getMineProcess().cancel();
+        }
+
+        private int pauseUntilTick = Integer.MIN_VALUE;
+        private boolean pauseProcessRegistered;
+
+        @Override
+        public void setPausing(int ticks) {
+            if (!pauseProcessRegistered) {
+                BaritoneAPI.getProvider()
+                        .getPrimaryBaritone()
+                        .getPathingControlManager()
+                        .registerProcess(new PauseProcess());
+                pauseProcessRegistered = true;
+            }
+            pauseUntilTick = Tasks.getTick() + Math.max(0, ticks);
+        }
+
+        @Override
+        public void resetPausing() {
+            pauseUntilTick = Integer.MIN_VALUE;
+        }
+
+        @Override
+        public boolean isPausing() {
+            return Tasks.getTick() < pauseUntilTick;
+        }
+
+        /** Same as meteor-client's BaritonePathManager pause process; inactive once the pause tick has passed. */
+        private final class PauseProcess implements IBaritoneProcess {
+            @Override
+            public boolean isActive() {
+                return isPausing();
+            }
+
+            @Override
+            public PathingCommand onTick(boolean calcFailed, boolean isSafeToCancel) {
+                BaritoneAPI.getProvider()
+                        .getPrimaryBaritone()
+                        .getInputOverrideHandler()
+                        .clearAllKeys();
+                return new PathingCommand(null, PathingCommandType.REQUEST_PAUSE);
+            }
+
+            @Override
+            public boolean isTemporary() {
+                return true;
+            }
+
+            @Override
+            public void onLostControl() {}
+
+            @Override
+            public double priority() {
+                return 0d;
+            }
+
+            @Override
+            public String displayName0() {
+                return "SlimefunHelper pause";
+            }
+        }
+
+        @Override
         public boolean isBaritoneElytraProcessing() {
             return BaritoneAPI.getProvider()
                     .getPrimaryBaritone()
@@ -394,7 +510,14 @@ public abstract class BaritoneHooks implements IHooks {
                                         / 2));
                 case GoalDynamic dynamic -> new GoalDynamicGoal(dynamic.supplier(), dynamic.radius());
                 case GoalDirection direction -> new GoalYawDirection(mc.player.getBlockPos(), direction.yaw());
+                case me.matl114.hacks.utils.move.goal.GoalXZ xz -> new baritone.api.pathing.goals.GoalXZ(
+                        xz.x(), xz.z());
             };
+        }
+
+        @Override
+        public boolean isBaritoneControllingMovement() {
+            return mc.player != null && mc.player.input instanceof baritone.utils.PlayerMovementInput;
         }
 
         @Override
@@ -513,6 +636,11 @@ public abstract class BaritoneHooks implements IHooks {
         }
 
         @Override
+        public boolean isBaritoneControllingMovement() {
+            return false;
+        }
+
+        @Override
         public void cancelBaritone() {}
 
         @Override
@@ -527,6 +655,30 @@ public abstract class BaritoneHooks implements IHooks {
 
         @Override
         public boolean isBaritoneVersionSupported() {
+            return false;
+        }
+
+        @Override
+        public boolean startMine(Collection<Block> blocks) {
+            return false;
+        }
+
+        @Override
+        public boolean isMineProcessActive() {
+            return false;
+        }
+
+        @Override
+        public void stopMine() {}
+
+        @Override
+        public void setPausing(int ticks) {}
+
+        @Override
+        public void resetPausing() {}
+
+        @Override
+        public boolean isPausing() {
             return false;
         }
     }

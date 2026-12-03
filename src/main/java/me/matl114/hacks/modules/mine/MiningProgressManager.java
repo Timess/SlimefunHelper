@@ -168,10 +168,8 @@ public class MiningProgressManager extends BaseModule {
             ItemStack bestTool = status == null
                     ? player.getStackInHand(Hand.MAIN_HAND)
                     : status.trackedInventoryItems.stream()
-                            .max(Comparator.comparingDouble(s -> {
-                                return WorldUtils.getPlayerBlockBreakingSpeedWithCanMineMultiply(
-                                        player, blockState, s.sample(), false);
-                            }))
+                            .max(Comparator.comparingDouble(
+                                    s -> MineExtra.scoreTool(player, blockState, s.sample(), false)))
                             .map(ItemStackSample::sample)
                             .orElse(player.getStackInHand(Hand.MAIN_HAND));
             ItemStack stackCopy = bestTool.copy();

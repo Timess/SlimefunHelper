@@ -206,7 +206,8 @@ public class NameList extends INameTag {
 
     public void handleTooManyPlayerList(VDrawContext vdraw) {
         vdraw.pushMatrix();
-        OrderedText display = Text.literal("......(" + (nameTagInfos.size() - playerListMaxLength.get()) + " more)")
+        OrderedText display = Text.translatable(
+                        "widget.module.name-list.hidden-player-count", nameTagInfos.size() - playerListMaxLength.get())
                 .asOrderedText();
         float length = vdraw.getTextDrawer().getWidth(display);
         if (right.get()) {

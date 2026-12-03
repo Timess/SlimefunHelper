@@ -1,7 +1,7 @@
 package me.matl114.hacks.modules.move;
 
-import me.matl114.accessors.access.ClientPlayerAccess;
 import me.matl114.accessors.access.KeyBindAccess;
+import me.matl114.accessors.events.ClientPlayerEntityAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.impl.EventContainer;
@@ -19,7 +19,6 @@ import me.matl114.managers.*;
 import me.matl114.managers.Tasks;
 import me.matl114.managers.config.*;
 import me.matl114.managers.input.MultiKeyBind;
-import me.matl114.utils.Debug;
 import me.matl114.versioned.api.VPacket;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.MovementType;
@@ -32,9 +31,7 @@ import net.minecraft.util.math.Vec3d;
 
 public class Flight extends BaseModule implements LegalMovementManager.MovementModifier {
     private Vec3d pendingFlightVelocity;
-    private float serverFlySpeed = 0.05F;
-    private PlayerAbilities modifiedAbilities;
-    private float originalFlySpeed;
+    private Float overrideFlyingSpeed;
     public final ModulePath moveSafety = makePath(Configs.MOV_CONFIG, "move-safety");
     public final ModulePath flight = moveSafety.add("flight");
     public final ModulePath moveSpeed = makePath(Configs.MOV_CONFIG, "move-speed");
@@ -77,8 +74,13 @@ public class Flight extends BaseModule implements LegalMovementManager.MovementM
             .validator(Configs.INT_POSITIVE)
             .build();
 
-    public final DoubleRef motionSpeed = doubleBuilder(flight.add("motion-speed"))
-            .defaultValue(4.0D)
+    public final DoubleRef horizontalSpeed = doubleBuilder(flight.add("motion-speed"))
+            .defaultValue(1.0D)
+            .validator(Configs.doubleRange(0.0D, 50.0D))
+            .build();
+
+    public final DoubleRef verticalSpeed = doubleBuilder(flight.add("vertical-speed"))
+            .defaultValue(1.0D)
             .validator(Configs.doubleRange(0.0D, 50.0D))
             .build();
 
@@ -143,8 +145,10 @@ public class Flight extends BaseModule implements LegalMovementManager.MovementM
     @Override
     public void registerAll() {
         super.registerAll();
-        registerListener(Listener.getPacketListenerPoint(PlayerAbilitiesS2CPacket.class), this::onAbility);
-        registerListener(Listener.getPacketListenerPoint(UpdatePlayerAbilitiesC2SPacket.class), this::onAbilityUpdate);
+        registerListener(
+                Listener.getPacketPreHandlePoint().getChannel(PlayerAbilitiesS2CPacket.class), this::onAbility);
+        registerListener(
+                Listener.getPacketPoint().getChannel(UpdatePlayerAbilitiesC2SPacket.class), this::onAbilityUpdate);
         registerListener(Listener.getCustomListener().getChannel(ModulePreset.class), this::onPresetLoad);
         registerListener(Listener.getPacketPoint().getChannel(PlayerActionC2SPacket.class), this::onStartMine);
         registerListener(Listener.getPacketPoint().getChannel(PlayerInputC2SPacket.class), this::onInterceptFlyInput);
@@ -153,7 +157,6 @@ public class Flight extends BaseModule implements LegalMovementManager.MovementM
     public void onAbility(Event<PlayerAbilitiesS2CPacket> event) {
         var packet1 = event.context();
         serverSideCanFly = packet1.allowFlying();
-        serverFlySpeed = packet1.getFlySpeed();
         if (mc.player != null) {
             PlayerAbilities abilities = mc.player.getAbilities();
             // abilities.allowFlying = abilities.allowFlying;
@@ -162,21 +165,9 @@ public class Flight extends BaseModule implements LegalMovementManager.MovementM
             if (!isActive()) {
                 abilities.allowFlying = packet1.allowFlying();
             }
-            if (abilities == modifiedAbilities) {
-                originalFlySpeed = serverFlySpeed;
-            } else if (!overrideFlySpeed.get() || isActive()) {
-                abilities.setFlySpeed(serverFlySpeed);
-            }
+            abilities.setFlySpeed(packet1.getFlySpeed());
             abilities.setWalkSpeed(packet1.getWalkSpeed());
             // mc.player.getAbilities().flying = isFly;
-        } else {
-            // sometimes the player hasn't enter the game, because this is accepted in async thread, so run main
-            // delay to avoid forever loop because
-            Tasks.scheduleDelayed(
-                    () -> {
-                        onAbility(event);
-                    },
-                    10);
         }
         event.cancel();
     }
@@ -197,28 +188,24 @@ public class Flight extends BaseModule implements LegalMovementManager.MovementM
         return overridingWalkSpeedAll.get();
     }
 
+    private void applyFlyingSpeedOverride(PlayerAbilities abilities) {
+        overrideFlyingSpeed = abilities.getFlySpeed();
+        abilities.setFlySpeed((float) getOverridingFlySpeed());
+    }
+
     public void toggleMode() {
         Mode mode = flightMode.get();
         int ordinal = mode.ordinal() + 1;
         Mode[] flightModes = Mode.values();
         Mode newMode = flightModes[ordinal % flightModes.length];
         flightMode.set(newMode);
-        Debug.chat("toggle flight mode to", newMode.getDisplay());
+        logI18N("message.module.flight.mode-switch", newMode.getDisplay());
     }
 
     @Override
     public void applyPreTickModify(Event<LegalMovementManager> movementManagerEvent) {
         ClientPlayerEntity player = movementManagerEvent.context.playerStatus.entity;
         pendingFlightVelocity = null;
-        PlayerAbilities abilities = player.getAbilities();
-        if (isActive() || overrideFlySpeed.get()) {
-            if (modifiedAbilities != null) {
-                modifiedAbilities.setFlySpeed(originalFlySpeed);
-            }
-            modifiedAbilities = abilities;
-            originalFlySpeed = abilities.getFlySpeed();
-            abilities.setFlySpeed(isActive() ? serverFlySpeed : (float) getOverridingFlySpeed());
-        }
         if (isActive()) {
             if (!player.getAbilities().allowFlying) {
                 player.getAbilities().allowFlying = true;
@@ -226,26 +213,35 @@ public class Flight extends BaseModule implements LegalMovementManager.MovementM
         } else {
             player.getAbilities().allowFlying = serverSideCanFly;
         }
+        if (overrideFlySpeed.get()) {
+            applyFlyingSpeedOverride(player.getAbilities());
+        }
         boolean handled =
                 switch (flightMode.get()) {
                     case CREATIVE -> {
                         if (isActive() && player.getAbilities().flying && !player.hasVehicle()) {
                             PlayerInputUtils.Input input = PlayerInputUtils.of(mc.options);
-                            double flySpeed = player.getAbilities().getFlySpeed();
-                            double horizontalSpeed = flySpeed * (player.isSprinting() ? 2.0D : 1.0D);
-                            double verticalSpeed = flySpeed * 3.0D;
+                            double horizontalSpeed = this.horizontalSpeed.get() * (player.isSprinting() ? 2.0D : 1.0D);
+                            double verticalSpeed = this.verticalSpeed.get() * 3.0D;
                             Vec3d horizontalVelocity = EntityUtils.movementInputToVelocity(
                                     new Vec3d(input.sidewaysSpeed(), 0.0D, input.forwardSpeed()),
                                     (float) horizontalSpeed,
                                     player.getYaw());
                             Vec3d velocity = new Vec3d(
                                     horizontalVelocity.x, input.upwardSpeed() * verticalSpeed, horizontalVelocity.z);
-                            player.setVelocity(velocity);
+                            boolean hasControlVelocity = velocity.lengthSquared() > 0.0D;
+                            if (hasControlVelocity) {
+                                player.setVelocity(velocity);
+                            }
                             if (antiKickMode.get() != AntiKickMode.PACKET) {
                                 dispatchAntiKick(player);
-                                velocity = player.getVelocity();
+                                if (hasControlVelocity) {
+                                    velocity = player.getVelocity();
+                                }
                             }
-                            setFlightVelocity(player, velocity, Math.hypot(horizontalSpeed, verticalSpeed));
+                            if (hasControlVelocity && velocity.lengthSquared() > 0.0D) {
+                                setFlightVelocity(player, velocity, Math.hypot(horizontalSpeed, verticalSpeed));
+                            }
                         } else if (antiKickMode.get() != AntiKickMode.PACKET) {
                             dispatchAntiKick(player);
                         }
@@ -256,12 +252,17 @@ public class Flight extends BaseModule implements LegalMovementManager.MovementM
                             PlayerInputUtils.Input input = PlayerInputUtils.of(mc.options);
                             Vec3d movementInput =
                                     new Vec3d(input.sidewaysSpeed(), input.upwardSpeed(), input.forwardSpeed());
-                            double speed = motionSpeed.get();
-                            Vec3d velocity =
-                                    EntityUtils.movementInputToVelocity(movementInput, (float) speed, player.getYaw());
+                            double horizontalSpeed = this.horizontalSpeed.get() * (player.isSprinting() ? 2.0D : 1.0D);
+                            double verticalSpeed = this.verticalSpeed.get();
+                            Vec3d horizontalVelocity = EntityUtils.movementInputToVelocity(
+                                    new Vec3d(movementInput.x, 0.0D, movementInput.z),
+                                    (float) horizontalSpeed,
+                                    player.getYaw());
+                            Vec3d velocity = new Vec3d(
+                                    horizontalVelocity.x, movementInput.y * verticalSpeed, horizontalVelocity.z);
                             player.setVelocity(velocity);
                             velocity = dispatchAntiKickMotion(velocity);
-                            setFlightVelocity(player, velocity, speed);
+                            setFlightVelocity(player, velocity, Math.hypot(horizontalSpeed, verticalSpeed));
                             yield true;
                         }
                         yield false;
@@ -341,13 +342,13 @@ public class Flight extends BaseModule implements LegalMovementManager.MovementM
 
             player.setOnGround(true);
             // server side onGround may change without noticing us, so
-            ClientPlayerAccess.of(player).resyncOnGround();
+            ClientPlayerEntityAccess.of(player).resyncOnGround();
             lastTimeModifyOnGround = 2;
         } else if (mineTick > 0) {
             --mineTick;
             player.setOnGround(true);
             // server side onGround may change without noticing us, so
-            ClientPlayerAccess.of(player).resyncOnGround();
+            ClientPlayerEntityAccess.of(player).resyncOnGround();
             lastTimeModifyOnGround = onGround ? 1 : 2;
         }
         if (antiKickMode.get() == AntiKickMode.PACKET) {
@@ -371,16 +372,21 @@ public class Flight extends BaseModule implements LegalMovementManager.MovementM
 
     @Override
     public void postModify(Event<LegalMovementManager> movementManagerEvent) {
-        if (modifiedAbilities != null) {
-            modifiedAbilities.setFlySpeed(originalFlySpeed);
-            modifiedAbilities = null;
-        }
         // do not restore, because client need this to calculate mining speed
         //        if(lastTimeModifyOnGround > 0){
         //            movementManagerEvent.drawContext.playerStatus.entity.setOnGround(lastTimeModifyOnGround == 1);
         //            lastTimeModifyOnGround = 0;
         //        }
         lastTimeModifyOnGround = 0;
+    }
+
+    @Override
+    public boolean postTick(Event<LegalMovementManager> movementManagerEvent, boolean enabledThisTick) {
+        if (overrideFlyingSpeed != null) {
+            movementManagerEvent.context.playerStatus.entity.getAbilities().setFlySpeed(overrideFlyingSpeed);
+            overrideFlyingSpeed = null;
+        }
+        return true;
     }
 
     // server constant

@@ -55,10 +55,6 @@ public class GuiInteract extends BaseModule {
     public final FlagRef stopWhenOpenPlayerInv =
             flagBuilder(other.add("stop-when-player-inv"), false).build();
 
-    public final FlagRef useWhenScreenOpen = builder(other.add("use-tick-when-screen-open"), Boolean.class)
-            .defaultValue(true)
-            .build();
-
     public void onStoreKeyBindState(Event<Screen> eventPre) {
         sets.clear();
         if (checkNull()) return;
@@ -97,10 +93,8 @@ public class GuiInteract extends BaseModule {
     public void onInput(Event<Void> event) {
         if (checkNull()) return;
         if (shouldRun() && mc.currentScreen != null) {
-            if (useWhenScreenOpen.get()) {
-                if (event.isCancelled()) {
-                    event.cancel(false);
-                }
+            if (event.isCancelled()) {
+                event.cancel(false);
             }
 
             for (var re : sticks.get()) {
@@ -120,8 +114,7 @@ public class GuiInteract extends BaseModule {
 
     public boolean shouldRun() {
         if (enable.get()) {
-            if (onlyWhenNoServerScreen.get()
-                    && InvTasks.getCurrentServerScreenHandler(mc.player) != mc.player.playerScreenHandler) {
+            if (onlyWhenNoServerScreen.get() && InvTasks.getCurrentHandler() != mc.player.playerScreenHandler) {
                 return false;
             }
             if (stopWhenOpenPlayerInv.get()

@@ -17,6 +17,7 @@ import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.impl.BlockUpdate;
 import me.matl114.events.impl.MetadataUpdate;
+import me.matl114.hacks.InvTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.modules.interact.SequencedActionManager;
@@ -181,8 +182,9 @@ public class WorldManager extends BaseModule {
     }
 
     public void onVillagerTradeUpdate(Event<SetTradeOffersS2CPacket> eventSetTrade) {
-        if (eventSetTrade.context.getSyncId() == mc.player.currentScreenHandler.syncId) {
-            if (mc.player.currentScreenHandler instanceof EntityInventory<?> inventory
+        var handler = InvTasks.getCurrentServerScreenHandler(mc.player);
+        if (eventSetTrade.context.getSyncId() == handler.syncId) {
+            if (handler instanceof EntityInventory<?> inventory
                     && inventory.getOwner() instanceof VillagerEntity villager) {
                 asyncExecutor.execute(() -> {
                     var offers = eventSetTrade.context.getOffers();

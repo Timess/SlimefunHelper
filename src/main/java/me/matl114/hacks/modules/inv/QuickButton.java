@@ -1,11 +1,12 @@
 package me.matl114.hacks.modules.inv;
 
-import com.google.common.util.concurrent.Runnables;
 import java.util.*;
+import java.util.function.Consumer;
 import me.matl114.accessors.access.HandledScreenAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.gui.basic.*;
+import me.matl114.gui.interfaces.ElementFactory;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.modules.slimefun.SlimefunGuide;
@@ -41,42 +42,77 @@ public class QuickButton extends BaseModule {
             .defaultValue(List.of("keep-inv", "fast-inv", "auto-store", "left-one"))
             .build();
 
-    //    @Override
-    //    public void addCustomWidgets(Consumer<DrawableWidget> acceptor, int dx, int dy, int dblank) {
-    //        super.addCustomWidgets(acceptor, dx, dy, dblank);
-    //        var subScreen = createSubWidget(0, dblank, dx, dy);
-    //        acceptor.accept(subScreen);
-    //        subScreen.addDrawableChild(
-    //            createLabel(quickButtons.add("button-tasks").asString(), 0,0, indexWidth, dy)
-    //        );
-    //        subScreen.addDrawableChild(
-    //            createExecuteButton("widget.gui.constants.open-list-edit", ButtonAction.run(()->{
-    //                MutableObject<ListMultiSelectWidget<String>> multiSelectWidget = new MutableObject<>(null);
-    //                new ConfirmingWidgetScreen(
-    //                    Text.translatable("widget.quick-button.button-editor.button-task"),
-    //                    (cl) -> {
-    //                        multiSelectWidget.setValue(
-    //                            ListMultiSelectWidget.stringCollection(
-    //                                TaskManagers.getTaskManager().getTasks().keySet().stream().toList(),
-    //                                multiSelectWidget.getValue() == null ? taskList.get().stream().map(s ->
-    // TaskManagers.PREFIX_BUTTON_TASKS + s).collect(Collectors.toSet()) : multiSelectWidget.getValue().buildSelected(),
-    //                                0,0,330, cl.getContentHeight(),
-    //                                20
-    //                            )
-    //                        );
-    //                        return multiSelectWidget.getValue();
-    //                    },
-    //                    ()->{
-    //
-    //                    }
-    //                )
-    //            }), indexWidth + blankWidth, 0, dx - indexWidth - blankWidth, dy)
-    //        );
-    //    }
-
-    //
-
     private static final int buttonHeight = 12;
+
+    @Override
+    public void addCustomWidgets(
+            Consumer<DrawableWidget> acceptor, int dx, int dy, int dblank, ElementFactory factory) {
+        super.addCustomWidgets(acceptor, dx, dy, dblank, factory);
+        int nextY = addSelectionWidgets(
+                acceptor,
+                dx,
+                dy,
+                dblank,
+                dblank,
+                "quick-buttons.available-tasks",
+                TaskManagers.getTaskManager().getTasks().keySet(),
+                TaskManagers.PREFIX_BUTTON_TASKS,
+                taskList,
+                factory);
+        addSelectionWidgets(
+                acceptor,
+                dx,
+                dy,
+                nextY,
+                dblank,
+                "quick-buttons.available-toggles",
+                TaskManagers.getToggleManager().getTasks().keySet(),
+                TaskManagers.PREFIX_BUTTON_TOGGLE,
+                toggleList,
+                factory);
+    }
+
+    private int addSelectionWidgets(
+            Consumer<DrawableWidget> acceptor,
+            int dx,
+            int dy,
+            int startY,
+            int dblank,
+            String titleKey,
+            Collection<String> registeredKeys,
+            String prefix,
+            ListRef selectedValues,
+            ElementFactory factory) {
+        String fullPrefix = prefix + ".";
+        int y = startY;
+        acceptor.accept(factory.createTitle(titleKey, 0, dblank, dx, dy));
+        y += dy + dblank;
+        for (String registeredKey : registeredKeys) {
+            if (!registeredKey.startsWith(fullPrefix)) {
+                continue;
+            }
+            String id = registeredKey.substring(fullPrefix.length());
+            acceptor.accept(factory.createToggleButton(
+                    registeredKey,
+                    ValueAccessor.of(() -> selectedValues.get().contains(id), enabled -> {
+                        List<String> values = new ArrayList<>(selectedValues.get());
+                        if (enabled) {
+                            if (!values.contains(id)) {
+                                values.add(id);
+                            }
+                        } else {
+                            values.removeIf(id::equals);
+                        }
+                        selectedValues.set(values);
+                    }),
+                    0,
+                    dblank,
+                    dx,
+                    dy));
+            y += dy + dblank;
+        }
+        return y;
+    }
 
     @Override
     public void registerAll() {
@@ -96,12 +132,16 @@ public class QuickButton extends BaseModule {
         Map<String, Runnable> buttonTasks = new LinkedHashMap<>();
         for (var re : taskList.get()) {
             Runnable task = TaskManagers.getTaskManager().getTask(TaskManagers.PREFIX_BUTTON_TASKS + "." + re);
-            buttonTasks.put(re, task == null ? Runnables.doNothing() : task);
+            if (task != null) {
+                buttonTasks.put(re, task);
+            }
         }
-        Map<String, Optional<FlagRef>> buttonToggles = new LinkedHashMap<>();
+        Map<String, FlagRef> buttonToggles = new LinkedHashMap<>();
         for (var re : toggleList.get()) {
             FlagRef flagRef = TaskManagers.getToggleManager().getFlag(TaskManagers.PREFIX_BUTTON_TOGGLE + "." + re);
-            buttonToggles.put(re, Optional.ofNullable(flagRef));
+            if (flagRef != null) {
+                buttonToggles.put(re, flagRef);
+            }
         }
 
         int line = 0;
@@ -118,18 +158,17 @@ public class QuickButton extends BaseModule {
                         ? resizeCreativeYv(access.getScreenY())
                         : access.getScreenY()));
         widgetSet.addTo(handledScreen);
-        for (Map.Entry<String, Optional<FlagRef>> entry : buttonToggles.entrySet()) {
+        for (Map.Entry<String, FlagRef> entry : buttonToggles.entrySet()) {
             final String key = entry.getKey();
-            final FlagRef flagRef = entry.getValue().orElse(null);
+            final FlagRef flagRef = entry.getValue();
             String fullKey = TaskManagers.PREFIX_BUTTON_TOGGLE + "." + key;
-            final Runnable stateChange =
-                    flagRef != null ? HotKeyUtils.wrapFlagAsToggle(fullKey, flagRef) : Runnables.doNothing();
+            final Runnable stateChange = HotKeyUtils.wrapFlagAsToggle(fullKey, flagRef);
             ELEMENT_FACTORY
                     .createToggleButton(
-                            () -> Text.literal(key),
+                            () -> Text.translatable(fullKey),
                             List::of,
-                            ValueAccessor.of(() -> flagRef == null || flagRef.get(), (bl) -> {
-                                boolean current = flagRef == null || flagRef.get();
+                            ValueAccessor.of(flagRef::get, (bl) -> {
+                                boolean current = flagRef.get();
                                 if (current != bl) {
                                     stateChange.run();
                                 }
@@ -150,9 +189,10 @@ public class QuickButton extends BaseModule {
         y0 = buttonHeight + 2;
         for (Map.Entry<String, Runnable> entry : buttonTasks.entrySet()) {
             final Runnable task = entry.getValue();
+            String fullKey = TaskManagers.PREFIX_BUTTON_TASKS + "." + entry.getKey();
             ELEMENT_FACTORY
                     .createExecuteButton(
-                            () -> Text.literal(entry.getKey()),
+                            () -> Text.translatable(fullKey),
                             List::of,
                             ButtonAction.run(task),
                             x0 * (buttonWidth + 1),

@@ -21,6 +21,7 @@ import me.matl114.events.impl.UseItemOnBlock;
 import me.matl114.hacks.InvTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
+import me.matl114.hacks.modules.interact.SequencedActionManager;
 import me.matl114.hacks.modules.task.ServerStorage;
 import me.matl114.hacks.utils.HotKeyUtils;
 import me.matl114.hacks.utils.RenderUtils;
@@ -29,6 +30,7 @@ import me.matl114.hacks.utils.config.Regex;
 import me.matl114.hacks.utils.gui.InventorySelectScreen;
 import me.matl114.hacks.utils.render.RenderCollectors;
 import me.matl114.hacks.utils.render.RenderElements;
+import me.matl114.hacks.utils.survival.StorageManager;
 import me.matl114.hacks.utils.world.BlockStorage;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.FlagRef;
@@ -56,6 +58,7 @@ import net.minecraft.inventory.Inventory;
 import net.minecraft.inventory.SimpleInventory;
 import net.minecraft.item.BlockItem;
 import net.minecraft.item.ItemStack;
+import net.minecraft.network.packet.c2s.play.PlayerInteractBlockC2SPacket;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryWrapper;
@@ -72,6 +75,7 @@ public class ChestHistory extends BaseModule {
 
     private final int AUTO_REFRESH_RANGE = 64;
     private final ConcurrentHashMap<ContainerPosition, MutableEntry<Block, Entry>> screens = new ConcurrentHashMap<>();
+    private final Set<IndexEntry<BlockPos>> checkContainers = new HashSet<>();
     private final List<Entry> virtualScreens = new ArrayList<>();
     public static ChestHistory INSTANCE;
 
@@ -105,7 +109,13 @@ public class ChestHistory extends BaseModule {
         super.registerAll();
         registerListener(Listener.getPostOpenHandledScreen(), this::onOpenHandledScreen);
         registerListener(Listener.getPostPlayerUseItemOnBlock(), this::onPlaceShulkerBox);
+        registerListener(
+                Listener.getPacketPoint().getChannel(PlayerInteractBlockC2SPacket.class), this::onCheckContainerPacket);
+        registerListener(
+                SequencedActionManager.getSequencedActionResponse().getChannel(UseItemOnBlock.class),
+                this::onCheckContainerAck);
         registerListener(Listener.getGameJoinPoint(), this::onServerJoin);
+        registerListener(Listener.getWorldSwitchPoint(), event -> checkContainers.clear());
         registerListener(Listener.getPostTick(), this::onTick);
         registerListener(Listener.getPostTick(), this::updateTitleCollector);
         registerListener(RenderListener.getRender3DEvent(), this::onRender);
@@ -125,6 +135,9 @@ public class ChestHistory extends BaseModule {
 
     public void onOpenHandledScreen(Event<HandledScreen<?>> screenEvent) {
         HandledScreen<?> screen = screenEvent.context();
+        if (screen instanceof TileInventory tile && tile.getPos() != null) {
+            checkContainers.removeIf(entry -> entry.val().equals(tile.getPos()));
+        }
         if (screen instanceof CreativeInventoryScreen) return;
         Pair<ClientWorld, BlockPos> data;
         String title = ChatUtils.textToPlainString(screen.getTitle());
@@ -198,6 +211,29 @@ public class ChestHistory extends BaseModule {
     public Entry getEntry(ContainerPosition containerPosition) {
         var re = screens.get(containerPosition);
         return re == null ? null : re.getValue();
+    }
+
+    public Block getCachedBlock(ContainerPosition position) {
+        var entry = screens.get(position);
+        return entry == null ? null : entry.getKey();
+    }
+
+    private void onCheckContainerPacket(Event<PlayerInteractBlockC2SPacket> event) {
+        if (event.isCancelled() || mc.world == null) return;
+        BlockPos pos = event.context().getBlockHitResult().getBlockPos();
+        ContainerPosition position = ContainerPosition.resolve(mc.world, pos);
+        if (getEntry(position) == null || StorageManager.isVanillaContainer(position)) return;
+        checkContainers.add(new IndexEntry<>(event.context().getSequence(), pos.toImmutable()));
+    }
+
+    private void onCheckContainerAck(Event<IndexEntry<UseItemOnBlock>> event) {
+        if (mc.world == null) return;
+        int ack = event.context().index();
+        checkContainers.removeIf(candidate -> {
+            if (candidate.index() > ack) return false;
+            removeEntry(ContainerPosition.resolve(mc.world, candidate.val()));
+            return true;
+        });
     }
 
     public ContainerPosition findDoubleChest(ContainerPosition containerPosition) {
@@ -283,6 +319,7 @@ public class ChestHistory extends BaseModule {
     private static String lastServerName = null;
 
     private void onServerJoin() {
+        checkContainers.clear();
         String serverName = ServerStorage.getCurrentServerName();
         if (!Objects.equals(serverName, lastServerName)) {
             // refresh
@@ -303,8 +340,7 @@ public class ChestHistory extends BaseModule {
             return;
         }
         if (currentEntry != null && currentEntry.optionalScreen != null) {
-            if (InvTasks.getCurrentServerScreenHandler(mc.player).syncId
-                    == currentEntry.optionalScreen.getScreenHandler().syncId) {
+            if (InvTasks.getCurrentHandler().syncId == currentEntry.optionalScreen.getScreenHandler().syncId) {
                 currentEntry.dirty = true;
             } else {
                 currentEntry.update(currentEntry.optionalScreen);
@@ -327,10 +363,12 @@ public class ChestHistory extends BaseModule {
                 }
                 if (!entry.getKey().isDouble()) {
 
-                    Block block = mc.world
-                            .getBlockState(entry.getKey().getFirst().getPos())
-                            .getBlock();
+                    BlockPos pos = entry.getKey().getFirst().getPos();
+                    Block block = mc.world.getBlockState(pos).getBlock();
                     if (block != chestType) {
+                        if (SequencedActionManager.INSTANCE.isWaitingBlockBreakResponse(pos)) {
+                            continue;
+                        }
                         iterator.remove();
                         onRemoveEntry(entry.getKey());
                         continue;
@@ -339,6 +377,9 @@ public class ChestHistory extends BaseModule {
                     BlockPos pos = d.getFirst().getPos();
                     BlockState block = mc.world.getBlockState(pos);
                     if (!(block.getBlock() instanceof ChestBlock)) {
+                        if (SequencedActionManager.INSTANCE.isWaitingBlockBreakResponse(pos)) {
+                            continue;
+                        }
                         iterator.remove();
                         onRemoveEntry(entry.getKey());
                         continue;
@@ -361,6 +402,9 @@ public class ChestHistory extends BaseModule {
                     // not a chest
                     Block block2 = mc.world.getBlockState(twoPos).getBlock();
                     if (!(block2 instanceof ChestBlock)) {
+                        if (SequencedActionManager.INSTANCE.isWaitingBlockBreakResponse(twoPos)) {
+                            continue;
+                        }
                         iterator.remove();
                         onRemoveEntry(entry.getKey());
                         continue;

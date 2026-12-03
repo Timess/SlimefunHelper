@@ -56,17 +56,21 @@ public class CopyId extends BaseModule {
 
             if (sfid != null) {
                 client.keyboard.setClipboard(sfid);
-                Debug.chat(Text.literal("成功将Slimefun ID拷贝至你的剪切板和公共参数! 值: ")
-                        .formatted(Formatting.GREEN)
-                        .append(Text.literal(sfid).formatted(Formatting.WHITE)));
+                Debug.chat(Text.translatable(
+                                "message.module.copy-id.slimefun-id-copied",
+                                Text.translatable("message.module.copy-id.id-value", sfid)
+                                        .formatted(Formatting.WHITE))
+                        .formatted(Formatting.GREEN));
 
                 return true;
             } else {
                 String id = Registries.ITEM.getId(heldItem.getItem()).getPath().toUpperCase(Locale.ROOT);
                 client.keyboard.setClipboard(id);
-                Debug.chat(Text.literal("该物品不是Slimefun物品,拷贝原版ID!")
-                        .formatted(Formatting.GREEN)
-                        .append(Text.literal(id).formatted(Formatting.WHITE)));
+                Debug.chat(Text.translatable(
+                                "message.module.copy-id.vanilla-id-copied",
+                                Text.translatable("message.module.copy-id.id-value", id)
+                                        .formatted(Formatting.WHITE))
+                        .formatted(Formatting.GREEN));
                 return true;
             }
         }

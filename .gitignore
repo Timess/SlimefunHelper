@@ -46,8 +46,10 @@ scripts/
 
 .cursor/
 
-.codex/skills/
-.claude/skills/
+.codex/
+.claude/
+.gemini/
+progress/
 
 lang_scripts/
 log_analysis/

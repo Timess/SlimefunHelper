@@ -328,12 +328,12 @@ public class Warps extends BaseModule {
                         String val = type.substring(1);
                         Vec3d lookup = getCurrentWorldWarps().get().get(val);
                         if (lookup != null) {
-                            resolver.errMsg.accept(
-                                    Text.literal("使用传送点 " + type + " ").append(ChatUtils.getDisplayedLocation(lookup)));
+                            resolver.errMsg.accept(Text.translatable(
+                                    "message.module.warps.use-warp", type, ChatUtils.getDisplayedLocation(lookup)));
                             resolver.resolve = Optional.of(lookup);
                         } else {
-                            resolver.errMsg.accept(
-                                    Text.literal("不存在这样的传送点: " + type).formatted(Formatting.RED));
+                            resolver.errMsg.accept(Text.translatable("message.module.warps.not-found", type)
+                                    .formatted(Formatting.RED));
                             resolver.resolve = Optional.empty();
                         }
                     }
@@ -408,11 +408,14 @@ public class Warps extends BaseModule {
         Vec3d vec3d = new Vec3d(vector3d.x, vector3d.y, vector3d.z);
 
         if (mc.world != null && registerWarp(getCurrentWorldName().get(), warpName, vec3d)) {
-            context.sendMessage("&a注册传送点 " + warpName + " 成功");
+            context.sendMessage(Text.translatable("message.module.warps.register.success", warpName)
+                    .formatted(Formatting.GREEN));
             context.sendMessage(
-                    Text.literal("位置: ").formatted(Formatting.GREEN).append(ChatUtils.getDisplayedLocation(vec3d)));
+                    Text.translatable("message.module.warps.position", ChatUtils.getDisplayedLocation(vec3d))
+                            .formatted(Formatting.GREEN));
         } else {
-            context.sendMessage("&c注册传送点失败!");
+            context.sendMessage(
+                    Text.translatable("message.module.warps.register.failure").formatted(Formatting.RED));
         }
 
         return true;
@@ -421,49 +424,53 @@ public class Warps extends BaseModule {
     private boolean onRemove(CommandExecution context, ArgumentInputStream re, ArgumentReader rest) {
         String warpName = re.nextNonnull();
         if (mc.world != null && unregisterWarp(getCurrentWorldName().get(), warpName)) {
-            context.sendMessage("&a移除传送点 " + warpName + " 成功");
+            context.sendMessage(Text.translatable("message.module.warps.remove.success", warpName)
+                    .formatted(Formatting.GREEN));
         } else {
-            context.sendMessage("&c移除传送点失败");
+            context.sendMessage(
+                    Text.translatable("message.module.warps.remove.failure").formatted(Formatting.RED));
         }
         return true;
     }
 
     private void onList(ArgumentInputStream re) {
         String worldName = re.nextArgOrDefault(getCurrentWorldName()::get);
-        Debug.chat(Text.literal("==".repeat(10)).formatted(Formatting.GREEN));
-        Debug.chat(Text.literal("== 当前世界" + worldName + "传送点列表 ==").formatted(Formatting.GREEN));
+        Debug.chat(Text.translatable("message.module.warps.list.separator").formatted(Formatting.GREEN));
+        Debug.chat(Text.translatable("message.module.warps.list.world-title", worldName)
+                .formatted(Formatting.GREEN));
         var s = getWorldWarps(worldName);
         int i = 0;
         for (var entry : s.entrySet()) {
             ++i;
-            Debug.chat(
-                    Text.literal(i + ":").formatted(Formatting.YELLOW),
+            Debug.chat(Text.translatable(
+                    "message.module.warps.list.entry",
+                    Text.translatable("message.module.warps.list.index", i).formatted(Formatting.YELLOW),
                     ChatUtils.stringToText(PREFIX_WARP + entry.getKey()),
-                    " ",
-                    ChatUtils.getDisplayedLocation(entry.getValue()));
+                    ChatUtils.getDisplayedLocation(entry.getValue())));
         }
         Debug.chat();
-        Debug.chat(Text.literal("==".repeat(10)).formatted(Formatting.GREEN));
+        Debug.chat(Text.translatable("message.module.warps.list.separator").formatted(Formatting.GREEN));
     }
 
     private void onListAll(ArgumentInputStream re) {
         String serverName = re.nextArgOrDefault(CommonUtils::getServerName);
-        Debug.chat(Text.literal("==".repeat(10)).formatted(Formatting.GREEN));
-        Debug.chat(Text.literal("== 当前服务器" + serverName + "传送点列表 ==").formatted(Formatting.GREEN));
+        Debug.chat(Text.translatable("message.module.warps.list.separator").formatted(Formatting.GREEN));
+        Debug.chat(Text.translatable("message.module.warps.list.server-title", serverName)
+                .formatted(Formatting.GREEN));
         var s = getServerWarps(serverName);
         int i = 0;
         for (var entry : s.entrySet()) {
             for (var entry2 : entry.getValue().entrySet()) {
                 ++i;
-                Debug.chat(
-                        Text.literal(i + ":").formatted(Formatting.YELLOW),
+                Debug.chat(Text.translatable(
+                        "message.module.warps.list.server-entry",
+                        Text.translatable("message.module.warps.list.index", i).formatted(Formatting.YELLOW),
                         entry.getKey(),
                         ChatUtils.stringToText(PREFIX_WARP + entry2.getKey()),
-                        " ",
-                        ChatUtils.getDisplayedLocation(entry2.getValue()));
+                        ChatUtils.getDisplayedLocation(entry2.getValue())));
             }
         }
         Debug.chat();
-        Debug.chat(Text.literal("==".repeat(10)).formatted(Formatting.GREEN));
+        Debug.chat(Text.translatable("message.module.warps.list.separator").formatted(Formatting.GREEN));
     }
 }

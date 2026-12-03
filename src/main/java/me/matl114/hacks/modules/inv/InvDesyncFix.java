@@ -1,7 +1,7 @@
 package me.matl114.hacks.modules.inv;
 
-import me.matl114.accessors.access.LivingEntityAccess;
 import me.matl114.accessors.access.PlayerInteractItemC2SPacketAccess;
+import me.matl114.accessors.events.LivingEntityAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.PacketManager;
@@ -61,12 +61,12 @@ public class InvDesyncFix extends BaseModule {
     }
 
     private void nextRevision() {
-        var serverHandler = InvTasks.getCurrentServerScreenHandler(mc.player);
+        var serverHandler = InvTasks.getCurrentHandler();
         serverHandler.nextRevision();
     }
 
     private void makeDesync() {
-        var serverHandler = InvTasks.getCurrentServerScreenHandler(mc.player);
+        var serverHandler = InvTasks.getCurrentHandler();
         serverHandler.revision = (serverHandler.revision - 2) & 32767;
     }
 
@@ -111,7 +111,7 @@ public class InvDesyncFix extends BaseModule {
             if (syncId == 0) {
                 syncPlayerInventoryRevision(eventUpdate.context.getRevision());
             } else {
-                ScreenHandler handler = InvTasks.getCurrentServerScreenHandler(mc.player);
+                ScreenHandler handler = InvTasks.getCurrentHandler();
                 if (handler.syncId == syncId) {
                     handler.revision = eventUpdate.context.getRevision();
                 }
@@ -128,7 +128,7 @@ public class InvDesyncFix extends BaseModule {
             if (syncId == 0) {
                 syncPlayerInventoryRevision(eventUpdate.context.revision());
             } else {
-                ScreenHandler handler = InvTasks.getCurrentServerScreenHandler(mc.player);
+                ScreenHandler handler = InvTasks.getCurrentHandler();
                 if (handler.syncId == syncId) {
                     handler.revision = eventUpdate.context.revision();
                 }

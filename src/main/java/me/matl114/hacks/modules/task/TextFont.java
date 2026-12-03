@@ -44,7 +44,7 @@ public class TextFont extends BaseModule {
 
     public final StringRef textFontType = builder(root.add("font-name"), StringRef.TYPE)
             .defaultValue("")
-            .show(() -> textStyle.get().isIn(TextStyle.VANILLA))
+            .show(() -> textStyle.get().isIn(TextStyle.SYSTEM))
             .updateListener(s -> updateTextFont())
             .build();
 
@@ -55,7 +55,7 @@ public class TextFont extends BaseModule {
             .build();
 
     public final DoubleRef fontSize = doubleBuilder(root.add("font-size"))
-            .defaultValue(7.0D)
+            .defaultValue(9.0D)
             .validator(Configs.doubleRange(1.0D, 96.0D))
             .show(() -> textStyle.get().isIn(TextStyle.SYSTEM))
             .updateListener(size -> updateTextFont())

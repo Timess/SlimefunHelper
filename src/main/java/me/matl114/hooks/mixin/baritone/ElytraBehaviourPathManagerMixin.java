@@ -3,18 +3,14 @@ package me.matl114.hooks.mixin.baritone;
 import baritone.api.utils.BetterBlockPos;
 import baritone.process.elytra.ElytraBehavior;
 import baritone.process.elytra.UnpackedSegment;
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.UnaryOperator;
-import me.matl114.hacks.modules.survival.BaritoneFix;
 import me.matl114.hooks.BaritoneHooks;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
@@ -33,24 +29,6 @@ public abstract class ElytraBehaviourPathManagerMixin {
             aliases = {"a", "setPath"},
             remap = false)
     protected abstract void a(UnpackedSegment unpackedSegment);
-
-    @WrapOperation(
-            method = {"b()V", "Lbaritone/process/elytra/ElytraBehavior$PathManager;pathfindAroundObstacles()V"},
-            at =
-                    @At(
-                            value = "INVOKE",
-                            target =
-                                    "Lbaritone/process/elytra/ElytraBehavior;a(Lnet/minecraft/util/math/Vec3d;Lnet/minecraft/util/math/Vec3d;Z)Z",
-                            ordinal = 2),
-            require = 0)
-    private boolean b(ElytraBehavior instance, Vec3d start, Vec3d to, boolean b, Operation<Boolean> original) {
-        if (!b && BaritoneFix.INSTANCE.baritoneExperimental1.get()) {
-            if (to.y < BaritoneFix.INSTANCE.baritoneExperimentHeight.get()) {
-                return false;
-            }
-        }
-        return original.call(instance, start, to, b);
-    }
 
     @Inject(
             method =

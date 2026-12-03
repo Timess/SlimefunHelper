@@ -58,7 +58,6 @@ import net.minecraft.network.packet.s2c.play.ChunkSentS2CPacket;
 import net.minecraft.network.packet.s2c.play.StartChunkSendS2CPacket;
 import net.minecraft.network.packet.s2c.query.PingResultS2CPacket;
 import net.minecraft.particle.ParticleEffect;
-import net.minecraft.recipe.NetworkRecipeId;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.registry.tag.TagKey;
@@ -133,10 +132,6 @@ public class Listener {
         return (s2c ? s2cPacketTypes : c2sPacketTypes).get(id);
     }
 
-    public static <T extends Packet<?>> EventChannel<T> getPacketListenerPoint(Class<T> clazz) {
-        return packetPoint.getChannel(clazz);
-    }
-    //    private static final Map<Class<?>, CatcherPoint<Event<Packet<?>>>> packetCatcher = new ConcurrentHashMap<>();
     private static final Map<Class<? extends Packet<?>>, Class<? extends Packet<?>>> mappedPacketClass =
             new ConcurrentHashMap<>();
 
@@ -151,76 +146,6 @@ public class Listener {
             clazz1 = clazz1.getSuperclass();
         }
         return (Class<W>) clazz1;
-    }
-
-    protected static <T extends Packet<?>> Consumer<Event<T>> wrapListener(Predicate<T> w) {
-        return (packetEvent -> {
-            if (packetEvent.isCancelled()) {
-                return;
-            }
-            boolean how = w.test(packetEvent.context());
-            if (!how) {
-                packetEvent.cancel();
-            }
-        });
-    }
-
-    protected static <T extends Packet<?>> Consumer<Event<T>> wrapListener(BiPredicate<ClientConnection, T> w) {
-        return (packetEvent -> {
-            if (packetEvent.isCancelled()) {
-                return;
-            }
-            boolean how = w.test(packetEvent.getArgs(0), packetEvent.context());
-            if (!how) {
-                packetEvent.cancel();
-            }
-        });
-    }
-
-    protected static <T> Consumer<Event<T>> wrapListener(Consumer<T> w) {
-        return (packetEvent -> {
-            if (packetEvent.isCancelled()) {
-                return;
-            }
-            w.accept(packetEvent.context());
-        });
-    }
-
-    public static void registerPacketListener(Consumer<Packet<?>> packetListener, boolean isS2C) {
-        if (isS2C) {
-            getPacketAcceptPoint().registerHandler(wrapListener(packetListener));
-        } else {
-            getPacketSendPoint().registerHandler(wrapListener(packetListener));
-        }
-    }
-
-    public static void registerPacketListener(Predicate<Packet<?>> packetListener, boolean isS2C) {
-        if (isS2C) {
-            getPacketAcceptPoint().registerHandler(wrapListener(packetListener));
-        } else {
-            getPacketSendPoint().registerHandler(wrapListener(packetListener));
-        }
-    }
-
-    public static void registerPacketListener(BiPredicate<ClientConnection, Packet<?>> packetListener, boolean isS2C) {
-        if (isS2C) {
-            getPacketAcceptPoint().registerHandler(wrapListener(packetListener));
-        } else {
-            getPacketSendPoint().registerHandler(wrapListener(packetListener));
-        }
-    }
-
-    public static <T extends Packet<?>> void registerSinglePacketListener(Class<T> clazz, Consumer<T> predicate) {
-        getPacketListenerPoint(clazz).registerHandler(wrapListener(predicate));
-    }
-
-    public static <T extends Packet<?>> void registerSinglePacketListener(Class<T> clazz, Predicate<T> predicate) {
-        getPacketListenerPoint(clazz).registerHandler(wrapListener(predicate));
-    }
-
-    public static <T extends Packet<?>> void registerSinglePacketListener(
-            Class<T> clazz, BiPredicate<ClientConnection, T> predicate) {
-        getPacketListenerPoint(clazz).registerHandler(wrapListener(predicate));
     }
 
     @Getter
@@ -444,7 +369,7 @@ public class Listener {
 
     @Getter
     @Broadcast
-    private static final EventChannel<NetworkRecipeId> clickCraftingRecipe = new EventChannel<>();
+    private static final EventChannel<RecipeClickable> clickCraftingRecipe = new EventChannel<>();
 
     // packet events
     @Cancelable
@@ -695,10 +620,6 @@ public class Listener {
     @Getter
     @Cancelable
     private static final EventChannel<Boolean> playerDropSelectedItem = new EventChannel<>();
-
-    @Getter
-    @Cancelable
-    private static final EventChannel<Void> playerCloseHandledScreen = new EventChannel<>();
 
     @Getter
     @Cancelable
@@ -967,18 +888,14 @@ public class Listener {
 
     static {
         Listener.getPacketPreHandlePoint()
-                .registerHandler(
-                        (Consumer<Event<Packet<?>>>) ev -> onPacketEventCatch(preCatchers, ev), Integer.MIN_VALUE);
+                .registerHandler((Consumer<Event<Packet<?>>>) ev -> onPacketEventCatch(preCatchers, ev));
         Listener.getPacketSendPoint()
-                .registerHandler(
-                        (Consumer<Event<Packet<?>>>) ev -> onPacketEventCatch(preCatchers, ev), Integer.MIN_VALUE);
+                .registerHandler((Consumer<Event<Packet<?>>>) ev -> onPacketEventCatch(preCatchers, ev));
 
         Listener.getPacketPostHandlePoint()
-                .registerHandler(
-                        (Consumer<Event<Packet<?>>>) ev -> onPacketEventCatch(postCatchers, ev), Integer.MIN_VALUE);
+                .registerHandler((Consumer<Event<Packet<?>>>) ev -> onPacketEventCatch(postCatchers, ev));
         Listener.getPacketPostScheduleSendPoint()
-                .registerHandler(
-                        (Consumer<Event<Packet<?>>>) ev -> onPacketEventCatch(postCatchers, ev), Integer.MIN_VALUE);
+                .registerHandler((Consumer<Event<Packet<?>>>) ev -> onPacketEventCatch(postCatchers, ev));
         Listener.getConnectionEstablish()
                 .registerHandler((Consumer<Event<ClientConnection>>) Listener::onClientConnectionEstablish);
     }

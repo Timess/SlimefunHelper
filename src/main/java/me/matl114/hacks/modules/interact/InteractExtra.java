@@ -29,43 +29,128 @@ public class InteractExtra extends BaseModule implements RayCastCalculator<Block
     public List<Vec3i> blocksAround = new ArrayList<>();
 
     public List<Vector2i> platesAround = new ArrayList<>();
-
+    public List<BlockPos> currentBlocksAround = new ArrayList<>();
+    public List<BlockPos> currentBlocksInteractableAround = new ArrayList<>();
     public double lastRange;
+    private double lastRangeEyeHeight = Double.NaN;
+    private Vec3d lastAround = null;
 
+    /** 返回相对玩家脚底方块的三维偏移，包含可交互方块及其可能的相邻放置位置。 */
     public List<Vec3i> getBlocksAround() {
-        if (mc.player != null) {
-            refreshInteractionRange(InteractExtra.INSTANCE.getBlockReachDistance());
-        }
         return Collections.unmodifiableList(blocksAround);
     }
 
+    /** 返回相对玩家脚底方块的水平偏移，不包含高度信息。 */
     public List<Vector2i> getPlatesAround() {
-        if (mc.player != null) {
-            refreshInteractionRange(InteractExtra.INSTANCE.getBlockReachDistance());
-        }
         return Collections.unmodifiableList(platesAround);
+    }
+
+    /** 返回以 feet 所在方块为原点的绝对方块坐标，包含交互范围外的相邻放置位置。 */
+    public List<BlockPos> getCurrentBlocksAround(Vec3d feet) {
+        if (!Objects.equals(feet, lastAround)) {
+            refreshCurrent(feet);
+        }
+        return currentBlocksAround;
+    }
+
+    /** 返回以 feet 所在方块为原点、经过实际交互距离筛选的绝对方块坐标。 */
+    public List<BlockPos> getCurrentInteractBlocksAround(Vec3d feet) {
+        if (!Objects.equals(feet, lastAround)) {
+            refreshCurrent(feet);
+        }
+        return currentBlocksInteractableAround;
+    }
+
+    private void refreshCurrent(Vec3d feet) {
+        lastAround = feet;
+        List<BlockPos> bps = new ArrayList<>();
+        List<BlockPos> bpis = new ArrayList<>();
+        BlockPos bp = BlockPos.ofFloored(feet);
+        for (Vec3i pos : getBlocksAround()) {
+            BlockPos bp2 = bp.add(pos);
+            bps.add(bp2);
+            if (isWithinInteractRange(feet, bp2)) {
+                bpis.add(bp2);
+            }
+        }
+        currentBlocksAround = bps;
+        currentBlocksInteractableAround = bpis;
+    }
+
+    public void onPreTick() {
+        if (checkNull()) return;
+        double range = getBlockReachAttribute();
+        lastAround = null;
+        refreshInteractionRange(range);
     }
 
     public void refreshInteractionRange(double val) {
         if (mc.player != null) {
-            if (lastRange != val) {
+            double eyeHeight = mc.player.getEyeHeight(mc.player.getPose());
+            if (lastRange != val || lastRangeEyeHeight != eyeHeight) {
                 // update interaction range lazily
                 lastRange = val;
+                lastRangeEyeHeight = eyeHeight;
+                lastAround = null;
+                Set<BlockPos> reachable = new HashSet<>();
+                Set<BlockPos> outerReachable = new HashSet<>();
+                double reach = val + realMaxExtraDistance.get();
+                double reachSquared = reach * reach;
+                double outerStart = Math.max(0.0, reach - 1.0);
+                double interactionSquared = outerStart * outerStart;
+                Box eyeArea = new Box(BlockPos.ORIGIN).offset(0, eyeHeight, 0);
+                int horizontalRange = MathHelper.ceil(reach + 0.1);
+                int verticalRange = MathHelper.ceil(reach + Math.abs(eyeHeight)) + 1;
+                int minX = -horizontalRange;
+                int maxX = horizontalRange;
+                int minY = -verticalRange;
+                int maxY = verticalRange;
+                int minZ = -horizontalRange;
+                int maxZ = horizontalRange;
+                for (int x = minX; x <= maxX; x++) {
+                    for (int y = minY; y <= maxY; y++) {
+                        for (int z = minZ; z <= maxZ; z++) {
+                            BlockPos offset = new BlockPos(x, y, z);
+                            double distanceSquared = MathUtils.squaredMagnitude(eyeArea, new Box(offset));
+                            if (distanceSquared <= reachSquared) {
+                                reachable.add(offset);
+                                if (distanceSquared > interactionSquared) {
+                                    outerReachable.add(offset);
+                                }
+                            }
+                        }
+                    }
+                }
                 List<Vec3i> points = new ArrayList<>();
-                int range = (int) lastRange;
-                for (int x = -range; x <= range; x++) {
-                    for (int y = -range; y <= range; y++) {
-                        for (int z = -range; z <= range; z++) {
-                            points.add(new Vec3i(x, y, z));
+                for (int x = minX - 1; x <= maxX + 1; x++) {
+                    for (int y = minY - 1; y <= maxY + 1; y++) {
+                        for (int z = minZ - 1; z <= maxZ + 1; z++) {
+                            BlockPos offset = new BlockPos(x, y, z);
+                            boolean include = reachable.contains(offset);
+                            if (!include) {
+                                for (Direction direction : Direction.values()) {
+                                    BlockPos neighbor = offset.offset(direction.getOpposite());
+                                    double outward = direction.getOffsetX() * neighbor.getX()
+                                            + direction.getOffsetY() * (neighbor.getY() - eyeHeight)
+                                            + direction.getOffsetZ() * neighbor.getZ();
+                                    if (outward >= 0 && outerReachable.contains(neighbor)) {
+                                        include = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (include) {
+                                points.add(offset);
+                            }
                         }
                     }
                 }
                 points.sort(Comparator.comparingDouble(
-                        v -> v.getX() * v.getX() + v.getY() * v.getY() + v.getZ() * v.getZ()));
+                        v -> v.getX() * v.getX() + (v.getY() + 0.5) * (v.getY() + 0.5) + v.getZ() * v.getZ()));
                 blocksAround = points;
                 List<Vector2i> plates = new ArrayList<>();
-                for (int x = -range; x <= range; x++) {
-                    for (int y = -range; y <= range; y++) {
+                for (int x = minX - 1; x <= maxX + 1; x++) {
+                    for (int y = minZ - 1; y <= maxZ + 1; y++) {
                         plates.add(new Vector2i(x, y));
                     }
                 }
@@ -84,6 +169,16 @@ public class InteractExtra extends BaseModule implements RayCastCalculator<Block
 
     public final DoubleRef ridingReachDistance = builder(interactFix.add("riding-reach-distance"), DoubleRef.TYPE)
             .defaultValue(1.0D)
+            .build();
+
+    public final DoubleRef realMaxExtraDistance = builder(
+                    interactFix.add("max-extra-distance-ignore-expanding"), DoubleRef.TYPE)
+            .defaultValue(1.0D)
+            .validator(Configs.doubleRange(0.0D, 10.0D))
+            .updateListener(s -> {
+                lastRangeEyeHeight = Double.NaN;
+                lastAround = null;
+            })
             .build();
 
     public final FlagRef noCooldown =
@@ -113,6 +208,7 @@ public class InteractExtra extends BaseModule implements RayCastCalculator<Block
     public void registerAll() {
         super.registerAll();
         registerListener(Listener.getUseItemCooldownReset(), this::onCooldown);
+        registerListener(Listener.getPreTick(), this::onPreTick);
     }
 
     public double getBlockReachAttribute() {
@@ -157,7 +253,7 @@ public class InteractExtra extends BaseModule implements RayCastCalculator<Block
 
     public boolean isWithinInteractRange(Vec3d pos, BlockPos bp) {
         if (new Box(bp).squaredMagnitude(pos.add(0, mc.player.dimensions.eyeHeight(), 0))
-                > MathUtils.s2(1.0D + getBlockReachAttribute())) {
+                > MathUtils.s2(realMaxExtraDistance.get() + getBlockReachAttribute())) {
             return false;
         }
         return isWithinInteractRange(pos, bp, getBlockReachDistance());

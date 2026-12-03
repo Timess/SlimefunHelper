@@ -114,7 +114,8 @@ public class TargetCommand extends BaseModule {
         String waypoint = re.nextNonnullString();
         WorldUtils.Waypoint waypointIns = WorldUtils.getWaypoint(waypoint);
         if (waypointIns == null) {
-            p.sendMessage(Text.literal("找不到这个坐标点").formatted(Formatting.RED));
+            p.sendMessage(Text.translatable("message.module.target-command.waypoint-not-found")
+                    .formatted(Formatting.RED));
         } else {
             WorldUtils.WaypointData waypointData = waypointIns.getData();
             if (waypointData instanceof WorldUtils.WaypointData.Direction dir) {
@@ -126,23 +127,28 @@ public class TargetCommand extends BaseModule {
                     float currentDirection = dir.azimuth();
                     Vec2f vec2f = intersectRays(pos, direction, currentPos, currentDirection);
                     if (vec2f != null) {
-                        p.sendMessage(Text.literal("计算当前坐标点位置大致位于: ")
-                                .append(ChatUtils.getDisplayedLocation(new Vec3d(vec2f.x, 64, vec2f.y))));
+                        p.sendMessage(Text.translatable(
+                                "message.module.target-command.estimated-waypoint-position",
+                                ChatUtils.getDisplayedLocation(new Vec3d(vec2f.x, 64, vec2f.y))));
                     } else {
-                        p.sendMessage(Text.literal("当前位置无法正确推断,请重新选去两点"));
+                        p.sendMessage(Text.translatable("message.module.target-command.cannot-infer-position"));
                     }
                 } else {
                     lastCachedPosition.put(waypointIns.getDisplayName(), Pair.of(mc.player.getPos(), dir.azimuth()));
-                    p.sendMessage(Text.literal("记录当前测算位置中,请移动若干位置后重新输入指令").formatted(Formatting.GREEN));
+                    p.sendMessage(Text.translatable("message.module.target-command.recording-position")
+                            .formatted(Formatting.GREEN));
                 }
             } else {
-                p.sendMessage(Text.literal("当前坐标点已有确定坐标").formatted(Formatting.GREEN));
+                p.sendMessage(Text.translatable("message.module.target-command.waypoint-position-known")
+                        .formatted(Formatting.GREEN));
                 if (waypointData instanceof WorldUtils.WaypointData.Pos pos) {
-                    p.sendMessage(Text.literal("Pos: ").append(ChatUtils.getDisplayedLocation(pos.pos())));
+                    p.sendMessage(Text.translatable(
+                            "message.module.target-command.position", ChatUtils.getDisplayedLocation(pos.pos())));
                 } else if (waypointData instanceof WorldUtils.WaypointData.Chunk chunk) {
                     ChunkPos chunkPos = chunk.pos();
                     Vec3d pos = new Vec3d(chunkPos.x << 4, 64, chunkPos.z << 4);
-                    p.sendMessage(Text.literal("Pos: ").append(ChatUtils.getDisplayedLocation(pos)));
+                    p.sendMessage(Text.translatable(
+                            "message.module.target-command.position", ChatUtils.getDisplayedLocation(pos)));
                 }
             }
         }
@@ -153,30 +159,36 @@ public class TargetCommand extends BaseModule {
         if (pos != null) {
             Vector3d vector3d = pos.getPosition(p);
             Vec3d vec3d = (new Vec3d(vector3d.x, vector3d.y, vector3d.z));
-            p.sendMessage(Text.literal("Pos: ").append(ChatUtils.getDisplayedLocation(vec3d)));
             p.sendMessage(
-                    Text.literal("NetherPos: ").append(ChatUtils.getDisplayedLocation(vec3d.multiply((double) 1 / 8))));
-            p.sendMessage(Text.literal("WorldPos: ").append(ChatUtils.getDisplayedLocation(vec3d.multiply(8))));
+                    Text.translatable("message.module.target-command.position", ChatUtils.getDisplayedLocation(vec3d)));
+            p.sendMessage(Text.translatable(
+                    "message.module.target-command.nether-position",
+                    ChatUtils.getDisplayedLocation(vec3d.multiply((double) 1 / 8))));
+            p.sendMessage(Text.translatable(
+                    "message.module.target-command.world-position", ChatUtils.getDisplayedLocation(vec3d.multiply(8))));
             BlockPos blockPos = BlockPos.ofFloored(vec3d);
-            p.sendMessage(Text.literal("ChunkPos: ")
-                    .append(ChatUtils.getDisplayedLocation(blockPos.getX() >> 4, blockPos.getZ() >> 4)));
+            p.sendMessage(Text.translatable(
+                    "message.module.target-command.chunk-position",
+                    ChatUtils.getDisplayedLocation(blockPos.getX() >> 4, blockPos.getZ() >> 4)));
         } else {
-            p.sendMessage("输入了无效坐标!");
+            p.sendMessage(Text.translatable("message.module.target-command.invalid-coordinate"));
         }
     }
 
     public void onCalculateChunk(CommandExecution p, ArgumentInputStream re) {
         int x = re.nextInt();
         int z = re.nextInt();
-        p.sendMessage(Text.literal("ChunkPos: %d %d".formatted(x, z)));
-        p.sendMessage(Text.literal("Pos: ").append(ChatUtils.getDisplayedLocation(x << 4, z << 4)));
+        p.sendMessage(Text.translatable("message.module.target-command.chunk-coordinates", x, z));
+        p.sendMessage(Text.translatable(
+                "message.module.target-command.position", ChatUtils.getDisplayedLocation(x << 4, z << 4)));
     }
 
     public void onTargetWaypoint(CommandExecution p, ArgumentInputStream re) {
         String waypoint = re.nextNonnullString();
         WorldUtils.Waypoint waypointIns = WorldUtils.getWaypoint(waypoint);
         if (waypointIns == null) {
-            p.sendMessage(Text.literal("找不到这个坐标点").formatted(Formatting.RED));
+            p.sendMessage(Text.translatable("message.module.target-command.waypoint-not-found")
+                    .formatted(Formatting.RED));
         } else {
             var waypointData = waypointIns.getData();
             if (waypointData instanceof WorldUtils.WaypointData.Pos pos) {

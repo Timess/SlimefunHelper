@@ -3,6 +3,7 @@ package me.matl114.hacks.modules.mine;
 import com.mojang.datafixers.util.Pair;
 import java.awt.*;
 import java.util.*;
+import me.matl114.accessors.access.PendingUpdateManagerAccess;
 import me.matl114.accessors.access.PlayerMoveC2SPacketAccess;
 import me.matl114.accessors.hacks.PlayerInteractionAccess;
 import me.matl114.events.*;
@@ -45,10 +46,13 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.component.DataComponentTypes;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.packet.c2s.play.HandSwingC2SPacket;
 import net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket;
 import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
+import net.minecraft.network.packet.s2c.play.BlockUpdateS2CPacket;
+import net.minecraft.network.packet.s2c.play.ChunkDeltaUpdateS2CPacket;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.*;
 import net.minecraft.util.shape.VoxelShape;
@@ -221,10 +225,9 @@ public class MineExtra extends BaseModule {
         IndexEntry<ItemStack> defaultEntry = InventoryUtils.getSelectedItem();
         BlockState calculatingState =
                 (currentState.isAir() || currentState.isLiquid()) ? Blocks.OBSIDIAN.getDefaultState() : currentState;
-        float defaultSpeed = WorldUtils.getPlayerBlockBreakingSpeedWithCanMineMultiply(
-                mc.player, calculatingState, defaultEntry.val(), attributeSwap);
+        double defaultSpeed = scoreTool(calculatingState, defaultEntry.val(), attributeSwap);
         float hardNess = currentState.getBlock().getHardness();
-        float predictProgress = hardNess < 0 ? 0 : (defaultSpeed / hardNess);
+        double predictProgress = hardNess < 0 ? 0 : (defaultSpeed / hardNess);
         // consider insta break situation
         if (predictProgress > 1.1f) {
             return defaultEntry;
@@ -232,19 +235,9 @@ public class MineExtra extends BaseModule {
         // only select speed > handItem, in the case that player holding a low dur tool
         IndexEntry<ItemStack> result = InventoryUtils.findBestPlayerItem(
                 item -> {
-                    if (item.isEmpty()
-                            || item.getMaxDamage() < 10
-                            || item.contains(DataComponentTypes.UNBREAKABLE)
-                            || item.getDamage() < item.getMaxDamage() - 10) {
-                        double speed = WorldUtils.getPlayerBlockBreakingSpeedWithCanMineMultiply(
-                                mc.player, calculatingState, item, attributeSwap);
-                        if (speed >= defaultSpeed) {
-                            return speed;
-                        } else {
-                            return null;
-                        }
-                    }
-                    return null;
+                    if (!hasEnoughDurability(item)) return null;
+                    double speed = scoreTool(calculatingState, item, attributeSwap);
+                    return speed > defaultSpeed ? speed : null;
                 },
                 mode.getSearchSize(false),
                 false,
@@ -252,10 +245,42 @@ public class MineExtra extends BaseModule {
         return result != null ? result : defaultEntry;
     }
 
+    public static double scoreTool(BlockState state, ItemStack item, boolean attributeSwap) {
+        return scoreTool(MinecraftClient.getInstance().player, state, item, attributeSwap);
+    }
+
+    public static double scoreTool(PlayerEntity player, BlockState state, ItemStack item, boolean attributeSwap) {
+        if (state.getBlock().getHardness() <= 0) {
+            return 1_000_000D;
+        }
+        return WorldUtils.getPlayerBlockBreakingSpeedWithCanMineMultiply(player, state, item, attributeSwap);
+    }
+
+    public static boolean hasEnoughDurability(ItemStack item) {
+        return item.isEmpty()
+                || item.getMaxDamage() < 10
+                || item.contains(DataComponentTypes.UNBREAKABLE)
+                || item.getDamage() < item.getMaxDamage() - 10;
+    }
+
+    /**
+     * 按 fast-break 设置得到的默认鬼手模式：开启鬼手挖掘时为优先模式，否则为空（只用手持物）。
+     */
+    public Optional<GhostHandMode> getDefaultGhostHand() {
+        return ghostHandMine.get() ? Optional.of(ghostHandPreferredMode.get()) : Optional.empty();
+    }
+
     public IndexEntry<ItemStack> getGhostHandMiningTool(BlockState currentState, boolean attributeSwap) {
-        IndexEntry<ItemStack> defaultEntry = InventoryUtils.getSelectedItem();
-        if (!ghostHandMine.get()) {
-            return defaultEntry;
+        return getGhostHandMiningTool(currentState, attributeSwap, getDefaultGhostHand());
+    }
+
+    /**
+     * 选择挖掘工具：{@code useGhostHand} 为空时只用手持物，否则在背包里找最快的工具。
+     */
+    public IndexEntry<ItemStack> getGhostHandMiningTool(
+            BlockState currentState, boolean attributeSwap, Optional<GhostHandMode> useGhostHand) {
+        if (useGhostHand.isEmpty()) {
+            return InventoryUtils.getSelectedItem();
         }
         return getBestMiningToFor(currentState, GhostHandMode.INV_SWAP, attributeSwap);
     }
@@ -289,6 +314,17 @@ public class MineExtra extends BaseModule {
         registerListener(Listener.getPreGameTick(), this::onTickGhostHandFailBreak);
         registerListener(Listener.getPreTick(), this::onPreUpdateMineRender, Integer.MIN_VALUE + 100);
         registerListener(Listener.getPostTick(), this::onPostUpdateMineRender);
+        registerListener(
+                Listener.getPacketPoint().getChannel(PlayerActionC2SPacket.class),
+                this::onMinePacketRestoreOrRetrySamePosition);
+        registerListener(
+                Listener.getPacketPostHandlePoint().getChannel(BlockUpdateS2CPacket.class), this::onUpdateBlockPacket);
+        registerListener(
+                Listener.getPacketPostHandlePoint().getChannel(ChunkDeltaUpdateS2CPacket.class),
+                this::onUpdateBlockPacket2);
+        registerListener(
+                SequencedActionManager.getSequencedActionResponse().getChannel(BlockBreak.class),
+                this::onBlockBreakAck);
     }
 
     private void onFailBreakBlockUpdate(Event<BlockUpdate> event) {
@@ -350,7 +386,7 @@ public class MineExtra extends BaseModule {
         }
     }
 
-    public void onMine(Event<PlayerActionC2SPacket> packetEvent) {
+    private void onMine(Event<PlayerActionC2SPacket> packetEvent) {
         if (packetEvent.isCancelled()) {
             return;
         }
@@ -469,7 +505,7 @@ public class MineExtra extends BaseModule {
                 state, MinecraftClient.getInstance().world, pos, mc.player, stackEntry.val());
     }
 
-    public void onPlayerMove(Event<PlayerMoveC2SPacket> packetEvent) {
+    private void onPlayerMove(Event<PlayerMoveC2SPacket> packetEvent) {
         var pkt = PlayerMoveC2SPacketAccess.of(packetEvent.context);
         if (pkt.getCause() == PlayerMoveC2SPacketAccess.Cause.SET_BACK
                 || pkt.getCause() == PlayerMoveC2SPacketAccess.Cause.LEGACY_SNAP
@@ -479,7 +515,7 @@ public class MineExtra extends BaseModule {
         thisTickHasBroken = false;
     }
 
-    public void onGrimSBFastBreakExplode(Event<PlayerActionC2SPacket> event) {
+    private void onGrimSBFastBreakExplode(Event<PlayerActionC2SPacket> event) {
         if (quickMine.get()
                 && fastBreakBypassMode.get() == Mode.BYPASS_GRIM_BAD_PACKETS
                 && mc.player != null
@@ -518,7 +554,7 @@ public class MineExtra extends BaseModule {
         }
     }
 
-    public void onSilentBreak(Event<PlayerActionC2SPacket> eventPlayerAction) {
+    private void onSilentBreak(Event<PlayerActionC2SPacket> eventPlayerAction) {
         if (silent.get()
                 && eventPlayerAction.context.getAction() == PlayerActionC2SPacket.Action.START_DESTROY_BLOCK
                 && Objects.equals(
@@ -537,7 +573,7 @@ public class MineExtra extends BaseModule {
     int thisTickStartBreakPackets = 0;
     boolean recursivelySendingPackets = false;
 
-    public void onGrimCooldownResetPackets() {
+    private void onGrimCooldownResetPackets() {
         thisTickStartBreakPackets = 0;
         if (quickMine.get() && fastBreakBypassMode.get() == Mode.BYPASS_GRIM_BAD_PACKETS && mc.player != null) {
             // exact tick we send,
@@ -558,6 +594,98 @@ public class MineExtra extends BaseModule {
                 }
                 ;
             }
+        }
+    }
+
+    private IndexEntry<BlockBreak> lastSuspectedFailedBreakingState = null;
+
+    private void onMinePacketRestoreOrRetrySamePosition(Event<PlayerActionC2SPacket> event) {
+        if (checkNull()) return;
+        var access = PlayerInteractionAccess.of(mc.interactionManager);
+        if (event.context.getAction() == PlayerActionC2SPacket.Action.START_DESTROY_BLOCK) {
+            BlockPos pos = event.context.getPos();
+            if (Objects.equals(pos, access.getCurrentMiningPos())) {
+                lastSuspectedFailedBreakingState = null;
+            }
+        } else if (event.context.getAction() == PlayerActionC2SPacket.Action.STOP_DESTROY_BLOCK) {
+            BlockPos pos = event.context.getPos();
+            if (!Objects.equals(pos, access.getCurrentMiningPos())) {
+                return;
+            }
+            // duplicated STOP_BREAK on one pos
+            if (lastSuspectedFailedBreakingState != null
+                    && Objects.equals(
+                            pos, lastSuspectedFailedBreakingState.val().blockPos())) {
+                return;
+            }
+            Optional<BlockState> lastState = PendingUpdateManagerAccess.of(mc.world.getPendingUpdateManager())
+                    .getPendingBlockState(event.context.getSequence(), pos);
+            if (lastState.isPresent()) {
+                BlockState state = lastState.get();
+                if (state.isAir() || state.isLiquid()) {
+                    return;
+                }
+                float miningSpeed = WorldUtils.calcBlockBreakingDelta(state, mc.world, pos);
+                // cannot break
+                if (miningSpeed < 0) {
+                    return;
+                }
+                int time = access.getCurrentMiningTicks();
+                // for those instant breakings
+                if (time > 6) {
+                    float progress = time * miningSpeed;
+
+                    float threshold = 1.25F;
+                    // consider the onGround = false condition, may vary from server to client
+                    // inWater speed should be the same
+                    if (mc.player.isOnGround() || PlayerStateManager.INSTANCE.lastOnGround) {
+                        threshold *= 5F;
+                    }
+                    if (progress > threshold) {
+                        lastSuspectedFailedBreakingState = new IndexEntry<>(
+                                event.context.getSequence(),
+                                new BlockBreak(
+                                        event.context.getPos(),
+                                        BlockBreak.Stage.POST,
+                                        mc.player.getStackInHand(Hand.MAIN_HAND),
+                                        progress));
+                    }
+                }
+            }
+        }
+    }
+
+    private void onUpdateBlockPacket(Event<BlockUpdateS2CPacket> eventUpdate) {
+        if (lastSuspectedFailedBreakingState != null) {
+            if (Objects.equals(lastSuspectedFailedBreakingState.val().blockPos(), eventUpdate.context.getPos())) {
+                lastSuspectedFailedBreakingState = null;
+            }
+        }
+    }
+
+    private void onUpdateBlockPacket2(Event<ChunkDeltaUpdateS2CPacket> eventChunkUpdate) {
+        if (lastSuspectedFailedBreakingState != null) {
+            eventChunkUpdate.context.visitUpdates((bp, st) -> {
+                if (lastSuspectedFailedBreakingState != null) {
+                    if (Objects.equals(
+                            bp, lastSuspectedFailedBreakingState.val().blockPos())) {
+                        lastSuspectedFailedBreakingState = null;
+                    }
+                }
+            });
+        }
+    }
+
+    private void onBlockBreakAck(Event<IndexEntry<BlockBreak>> event) {
+        if (checkNull()) return;
+        if (lastSuspectedFailedBreakingState != null
+                && event.context.index() >= lastSuspectedFailedBreakingState.index()) {
+            lastSuspectedFailedBreakingState = null;
+            // reset all cooldowns
+            gainedAdvantageCooldown = 1000;
+            lastFinishBreakingCooldownTill = Tasks.getTick() + 5;
+            lastOptimFinishBreakCooldownTill = Tasks.getTick() + 5;
+            PlayerInteractionAccess.of(mc.interactionManager).resetCurrentMiningPos();
         }
     }
 
@@ -657,6 +785,43 @@ public class MineExtra extends BaseModule {
         }
     }
 
+    public boolean tickUpdateMiningProgress(BlockPos pos, boolean considerCooldown) {
+        return tickUpdateMiningProgress(pos, considerCooldown, getDefaultGhostHand());
+    }
+
+    public boolean tickUpdateMiningProgress(
+            BlockPos pos, boolean considerCooldown, Optional<GhostHandMode> ghostHandMode) {
+        PlayerInteractionAccess access = PlayerInteractionAccess.of(mc.interactionManager);
+        if (access == null) return false;
+        access.syncSelectedHotbar(InventoryUtils.getSelectedSlot());
+        if (considerCooldown) {
+            int cooldown = getMiningPacketCooldown(1);
+            if (cooldown > 0) {
+                return true;
+            }
+        }
+        BlockState state;
+        if (mc.player.getAbilities().creativeMode) {
+            access.sendStartBreakPacket(pos, ghostHandMode);
+            return true;
+        } else if (Objects.equals(access.getCurrentMiningPos(), pos)) {
+            state = mc.world.getBlockState(pos);
+            if (state.isAir()) {
+                return false;
+            } else {
+                access.breakIfComplete(ghostHandMode);
+                return true;
+            }
+        } else {
+            boolean instantBreak = access.sendStartBreakPacket(pos, ghostHandMode);
+            // same as the injected quickMine
+            if (!instantBreak && quickMine.get()) {
+                access.breakIfComplete();
+            }
+            return true;
+        }
+    }
+
     public void tickGhostHandDoubleBreak(Runnable currentTickCallback, GhostHandMode mode, boolean groundDeceive) {
         if (lastTickGhostHandFailBreak == Tasks.getTick()) {
             if (currentTickCallback != null) {
@@ -693,7 +858,7 @@ public class MineExtra extends BaseModule {
             if (currentTickCallback != null) {
                 finishMineGhostHand(currentTickCallback);
             }
-            GhostHandMode preferredMode = mode.isAcceptable(currentItemSlot.index()) ? mode : GhostHandMode.INV_SWAP;
+            GhostHandMode preferredMode = mode.getPreferredMode(currentItemSlot.index());
             Runnable callback = InvExtra.INSTANCE.swapItemToHand(currentItemSlot.index(), false, preferredMode);
             InvExtra.INSTANCE.pushNextTickGhostHandCallback(callback);
         } else {
@@ -726,6 +891,7 @@ public class MineExtra extends BaseModule {
         gainedAdvantageMining = 0;
         ignoreNextFastBreakStatus = 0;
         pendingFailBreak = null;
+        lastSuspectedFailedBreakingState = null;
     }
 
     public boolean isVanillaMineCooldownComplete(int extra) {
@@ -871,7 +1037,7 @@ public class MineExtra extends BaseModule {
         }
     }
 
-    public void onPostStopMiningLegally(Event<PlayerActionC2SPacket> packetEvent) {
+    private void onPostStopMiningLegally(Event<PlayerActionC2SPacket> packetEvent) {
         if (packetEvent.isCancelled()
                 || packetEvent.context().getAction() != PlayerActionC2SPacket.Action.STOP_DESTROY_BLOCK) {
             return;

@@ -3,7 +3,7 @@ package me.matl114.hacks.utils;
 import static net.minecraft.entity.attribute.EntityAttributes.*;
 
 import java.util.*;
-import me.matl114.accessors.access.LivingEntityAccess;
+import me.matl114.accessors.events.LivingEntityAccess;
 import me.matl114.hooks.ViaFabricPlusHooks;
 import me.matl114.utils.ItemStackUtils;
 import me.matl114.utils.RegistryUtils;
@@ -19,11 +19,14 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.entry.RegistryEntry;
 
+/** Helpers for reading, copying, and calculating entity attributes with equipment overrides. */
 public class AttributeUtils {
+    /** Returns the player's current block-interaction range attribute value. */
     public static double getPlayerBlockInteractionRange(PlayerEntity player) {
         return player.getAttributeValue(EntityAttributes.BLOCK_INTERACTION_RANGE);
     }
 
+    /** Creates an independent attribute container initialized from the entity's current attributes. */
     public static AttributeContainer copyAttributes(LivingEntity living) {
         AttributeContainer attributeContainer = new AttributeContainer(
                 DefaultAttributeRegistry.get((EntityType<? extends LivingEntity>) living.getType()));
@@ -31,6 +34,12 @@ public class AttributeUtils {
         return attributeContainer;
     }
 
+    /**
+     * Returns a copy of the entity's attributes with equipment modifiers recalculated. Entries in
+     * {@code equipmentOverrides} replace the entity's equipped stack for their slot; omitted slots
+     * keep the currently equipped stack. On older protocol versions, selected enchantment effects
+     * are also mapped to their legacy attributes. The entity's own attribute container is not modified.
+     */
     public static AttributeContainer getAttributeWith(
             LivingEntity living, Map<EquipmentSlot, ItemStack> equipmentOverrides) {
         Map<EquipmentSlot, ItemStack> filterMap = new LinkedHashMap<>(equipmentOverrides);
@@ -69,10 +78,12 @@ public class AttributeUtils {
         return attributeContainer;
     }
 
+    /** Reapplies the entity's equipment attribute changes through its accessor. */
     public static void updateAttribute(LivingEntity living) {
         LivingEntityAccess.of(living).updateEquipmentAttributeChange();
     }
 
+    /** Attributes whose enchantment-derived values are supplied for legacy 1.21.1 behavior. */
     public static List<RegistryEntry<EntityAttribute>> ATTRIBUTES_1_21_1 = List.of(
             MOVEMENT_EFFICIENCY,
             WATER_MOVEMENT_EFFICIENCY,
@@ -116,6 +127,11 @@ public class AttributeUtils {
         return i;
     }
 
+    /**
+     * Replaces selected legacy enchantment-derived base attributes in {@code container}, using the
+     * highest matching enchantment level found in {@code equipmentMap}. The supplied container is
+     * modified; its modifiers for each replaced attribute are cleared before setting the base value.
+     */
     public static void overrideViaAttributes(Map<EquipmentSlot, ItemStack> equipmentMap, AttributeContainer container) {
         // Update generic attributes for all entities
         setAttributeVia(

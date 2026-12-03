@@ -1,8 +1,11 @@
 package me.matl114.hacks.modules.move;
 
 import java.util.Optional;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
-import me.matl114.accessors.access.ClientPlayerAccess;
+import javax.annotation.Nullable;
+import me.matl114.accessors.hacks.PlayerNoFallStatusAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.gui.basic.DrawableWidget;
@@ -17,8 +20,10 @@ import me.matl114.hacks.utils.config.NBTTypes;
 import me.matl114.hacks.utils.config.OptionalPrimitive;
 import me.matl114.hacks.utils.config.WrapEnum;
 import me.matl114.hacks.utils.entity.LegalMovementManager;
+import me.matl114.hacks.utils.move.ElytraLandingController;
 import me.matl114.hacks.utils.move.ElytraMotion;
 import me.matl114.hacks.utils.move.ElytraOptimizeUtils;
+import me.matl114.hacks.utils.survival.ElytraReplenishManager;
 import me.matl114.managers.Configs;
 import me.matl114.managers.Tasks;
 import me.matl114.managers.command.MainCommand;
@@ -34,7 +39,11 @@ import me.matl114.utils.commands.params.SimpleCommandArgs;
 import me.matl114.utils.commands.params.api.CommandExecution;
 import me.matl114.utils.commands.params.types.ExecutePos;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.network.packet.s2c.play.EnterReconfigurationS2CPacket;
 import net.minecraft.network.packet.s2c.play.PlayerPositionLookS2CPacket;
 import net.minecraft.util.math.BlockPos;
@@ -44,6 +53,7 @@ import net.minecraft.util.math.Vec3d;
 import org.joml.Vector3d;
 
 public class TravellingControl extends BaseModule implements LegalMovementManager.MovementModifier {
+
     public final ModulePath travellingControl = makePath(Configs.MOV_CONFIG, "travelling-control");
     public final ModulePath pitch40 = travellingControl.add("pitch-40");
     public final ModulePath motionFly = travellingControl.add("motion-fly");
@@ -71,6 +81,13 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
 
     //    public FlagRef enable = flagBuilder(travellingControl.add("enable")).build();
     private TravelDelegate travelDelegate = (v) -> true;
+    // Created lazily: its PathingSchedular needs SchedularSettings, which is registered after this module.
+    private ElytraReplenishManager replenishManager;
+    private final ElytraLandingController landingController = new ElytraLandingController();
+    private ReplenishFlow replenishFlow = ReplenishFlow.IDLE;
+    private Optional<Vec3d> replenishTarget;
+    private Type replenishType;
+
     public KeyBindRef hotkey = hotkey(travellingControl.add("toggle-auto-speed"))
             .defaultValue(new MultiKeyBind())
             .registerHotkey(HotKeyUtils.wrapAsHandler(this::toggleTravelAuto))
@@ -111,7 +128,7 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
             .build();
 
     public NBTRef<OptionalPrimitive<WrapEnum<ElytraExtra.Al>>> fireworkPullupAl = builder(
-                    fireworkGlide.add("firework-pullup-al"), OptionalPrimitive.configEnum(ElytraExtra.Al.class))
+            fireworkGlide.add("firework-pullup-al"), OptionalPrimitive.configEnum(ElytraExtra.Al.class))
             .defaultValue(
                     new OptionalPrimitive<>(true, NBTTypes.CONFIG_ENUM_TYPE.cast(), new WrapEnum<>(ElytraExtra.Al.V5)))
             .show(() -> controlType.get().isIn(Type.ELYTRA_FIREWORK_GLIDE))
@@ -129,7 +146,31 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
             .build();
 
     public FlagRef replenishWithoutFireworks = flagBuilder(fireworkGlide.add("replenish-without-fireworks"))
-            .show(() -> controlType.get().isIn(Type.ELYTRA_FIREWORK_GLIDE))
+            .show(() -> controlType
+                    .get()
+                    .isIn(
+                            Type.ELYTRA_PITCH40, Type.ELYTRA_PITCH40_OPTIMIZED,
+                            Type.ELYTRA_GRIM_FLY40, Type.ELYTRA_FIREWORK_GLIDE))
+            .build();
+
+    public IntRef replenishTotemThreshold = builder(fireworkGlide.add("replenish-totem-threshold"), IntRef.TYPE)
+            .defaultValue(ElytraReplenishManager.DEFAULT_TOTEM_THRESHOLD)
+            .validator(Configs.intRange(0, 9))
+            .show(() -> controlType
+                    .get()
+                    .isIn(
+                            Type.ELYTRA_PITCH40, Type.ELYTRA_PITCH40_OPTIMIZED,
+                            Type.ELYTRA_GRIM_FLY40, Type.ELYTRA_FIREWORK_GLIDE))
+            .build();
+
+    public IntRef replenishElytraDurability = builder(fireworkGlide.add("replenish-elytra-durability"), IntRef.TYPE)
+            .defaultValue(10)
+            .validator(Configs.intRange(1, 10000))
+            .show(() -> controlType
+                    .get()
+                    .isIn(
+                            Type.ELYTRA_PITCH40, Type.ELYTRA_PITCH40_OPTIMIZED,
+                            Type.ELYTRA_GRIM_FLY40, Type.ELYTRA_FIREWORK_GLIDE))
             .build();
 
     public IntRef void2Arg = builder(motionFly.add("void-2-dup-packet"), IntRef.TYPE)
@@ -165,7 +206,7 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
             .build();
 
     public NBTRef<OptionalPrimitive<WrapEnum<ElytraExtra.Al>>> pitch40FireworkPullupAl = builder(
-                    pitch40.add("pitch-40-firework-pullup-al"), OptionalPrimitive.configEnum(ElytraExtra.Al.class))
+            pitch40.add("pitch-40-firework-pullup-al"), OptionalPrimitive.configEnum(ElytraExtra.Al.class))
             .defaultValue(
                     new OptionalPrimitive<>(true, NBTTypes.CONFIG_ENUM_TYPE.cast(), new WrapEnum<>(ElytraExtra.Al.V5)))
             .show(() ->
@@ -211,7 +252,7 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
             .build();
 
     public NBTRef<OptionalPrimitive<Double>> pitch40HeightLimit = builder(
-                    pitch40.add("pitch-40-height-limit"), OptionalPrimitive.DOUBLE_TYPE)
+            pitch40.add("pitch-40-height-limit"), OptionalPrimitive.DOUBLE_TYPE)
             .defaultValue(new OptionalPrimitive<>(false, NBTTypes.DOUBLE_TYPE, 900.0D))
             .show(() -> controlType.get().isIn(Type.ELYTRA_PITCH40, Type.ELYTRA_GRIM_FLY40))
             .build();
@@ -251,6 +292,12 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
         }
     }
 
+    private enum ReplenishFlow {
+        IDLE,
+        LANDING,
+        REPLENISHING
+    }
+
     public static enum Type implements ConfigEnum {
         ELYTRASKY, // 原 ELYTRA
         ELYTRA_PITCH40,
@@ -280,6 +327,7 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
                 Listener.getPacketPreHandlePoint().getChannel(PlayerPositionLookS2CPacket.class),
                 this::onPlayerPositionLook);
         registerListener(Listener.getPreTick(), this::onTick);
+        registerListener(Listener.getPreHandleInputEvents(), this::onPreInput);
     }
 
     private TravelDelegate updateMode(Type type) {
@@ -340,6 +388,7 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
             } while (false);
         }
 
+        if (tickReplenishFlow()) return;
         if (travelTask != null) {
             if (checkState(travelTask)) {
                 return;
@@ -359,6 +408,119 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
                 }
             }
         }
+    }
+
+    private void onPreInput(Event<Void> event) {
+        if (checkNull()) return;
+        if (replenishManager != null) replenishManager.tick();
+    }
+
+    private ElytraReplenishManager replenishManager() {
+        if (replenishManager == null) {
+            replenishManager = new ElytraReplenishManager();
+        }
+        return replenishManager;
+    }
+
+    private boolean needsReplenish() {
+        return replenishWithoutFireworks.get()
+                && travelTask != null
+                && !travelTask.shouldNotRun()
+                && travelDelegate instanceof AbstractElytraGlideProgress
+                && mc.player != null
+                && mc.player.isFallFlying()
+                && (!hasElytraBudget() || (usesFireworks() && ElytraExtra.INSTANCE.findRocket() == null));
+    }
+
+    // Durability triggers when summed remaining glide durability across carried elytras drops below the budget
+    // (about one durability per second of gliding).
+    private boolean hasElytraBudget() {
+        if (mc.player == null) return false;
+        int remainingGlideDurability = 0;
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = mc.player.getInventory().getStack(i);
+            if (stack.isEmpty() || !stack.isOf(Items.ELYTRA)) continue;
+            if (stack.get(DataComponentTypes.UNBREAKABLE) != null || !stack.isDamageable()) return true;
+            remainingGlideDurability += Math.max(0, stack.getMaxDamage() - stack.getDamage() - 1);
+        }
+        ItemStack offhand = mc.player.getInventory().getStack(40);
+        if (!offhand.isEmpty() && offhand.isOf(Items.ELYTRA)) {
+            if (offhand.get(DataComponentTypes.UNBREAKABLE) != null || !offhand.isDamageable()) return true;
+            remainingGlideDurability += Math.max(0, offhand.getMaxDamage() - offhand.getDamage() - 1);
+        }
+        ItemStack chest = mc.player.getEquippedStack(EquipmentSlot.CHEST);
+        if (!chest.isEmpty() && chest.isOf(Items.ELYTRA)) {
+            if (chest.get(DataComponentTypes.UNBREAKABLE) != null || !chest.isDamageable()) return true;
+            remainingGlideDurability += Math.max(0, chest.getMaxDamage() - chest.getDamage() - 1);
+        }
+        return remainingGlideDurability >= replenishElytraDurability.get();
+    }
+
+    private boolean usesFireworks() {
+        Type type = controlType.get();
+        return type == Type.ELYTRA_FIREWORK_GLIDE
+                || (type.isIn(Type.ELYTRA_PITCH40, Type.ELYTRA_PITCH40_OPTIMIZED, Type.ELYTRA_GRIM_FLY40)
+                && pitch40FireworkPullup.get());
+    }
+
+    private boolean tickReplenishFlow() {
+        switch (replenishFlow) {
+            case IDLE:
+                if (!needsReplenish()) return false;
+                replenishTarget = travelTask.pos0;
+                replenishType = controlType.get();
+                logI18NSub("Travel", "message.module.travelling-control.replenish.start");
+                onTravelCancel();
+                replenishFlow = ReplenishFlow.LANDING;
+                landingController.start();
+                return true;
+            case LANDING:
+                ElytraLandingController.Status status = landingController.tick();
+                if (status == ElytraLandingController.Status.LANDED) {
+                    logI18NSub("Travel", "message.module.travelling-control.replenish.landed");
+                    replenishFlow = ReplenishFlow.REPLENISHING;
+                    replenishManager()
+                            .start(() -> true, replenishTotemThreshold.get())
+                            .whenComplete((v, error) -> onReplenishDone(error));
+                } else if (status == ElytraLandingController.Status.FAILED) {
+                    logI18NSub("Travel", "message.module.travelling-control.replenish.landing-failed");
+                    replenishFlow = ReplenishFlow.IDLE;
+                }
+                return true;
+            case REPLENISHING:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void onReplenishDone(@Nullable Throwable error) {
+        if (error instanceof CompletionException completionException) {
+            error = completionException.getCause();
+        }
+        if (error instanceof CancellationException) {
+            replenishFlow = ReplenishFlow.IDLE;
+            return;
+        }
+        replenishFlow = ReplenishFlow.IDLE;
+        if (error != null) {
+            logI18NSub("Travel", "message.module.travelling-control.replenish.failed");
+            return;
+        }
+        logI18NSub("Travel", "message.module.travelling-control.replenish.complete");
+        if (controlType.get() != replenishType) {
+            controlType.set(replenishType);
+        }
+        travelMode(replenishTarget);
+    }
+
+    private boolean cancelReplenishFlow() {
+        if (replenishFlow == ReplenishFlow.IDLE) return false;
+        landingController.cancel();
+        replenishManager().cancel(new CancellationException("travel replenish cancelled"));
+        replenishFlow = ReplenishFlow.IDLE;
+        logI18NSub("Travel", "message.module.travelling-control.replenish.cancelled");
+        return true;
     }
 
     public void bootStrapTravelCommand(MainCommand mainCommand) {
@@ -410,6 +572,7 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
             logI18NSub("Travel", "message.module.travelling-control.start-new-task.cancel-current");
             onTravelCancel();
         }
+        cancelReplenishFlow();
         if (parsedCoord == null) return;
         travelMode(Optional.of(parsedCoord));
         if (travelTask == null) {
@@ -422,6 +585,7 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
         if (checkNull()) return;
         checkSelf();
         if (travelTask == null) {
+            if (cancelReplenishFlow()) return;
             logI18NSub("Travel", "message.module.travelling-control.start-new-task.start-auto");
             travelMode(Optional.empty());
         } else {
@@ -742,7 +906,7 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
                 rotation = pullingUp
                         ? ElytraOptimizeUtils.calculateBestPullupSpeed(rotation.x, rotation.y, motion.algorithm())
                         : ElytraOptimizeUtils.calculateBestDownForwardSpeed(
-                                rotation.x, rotation.y, motion.algorithm(), false, true);
+                        rotation.x, rotation.y, motion.algorithm(), false, true);
             }
             motion.rotation(rotation);
         }
@@ -768,6 +932,10 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
             if (mc.player.isFallFlying()) {
                 dangerousNoFallFlyingTick = 0;
             } else {
+                // Cannot start gliding in a fluid: swim up and keep requesting takeoff until airborne.
+                if (mc.player.isTouchingWater() || mc.player.isInLava()) {
+                    PlayerInputManager.INSTANCE.addJumpModifier(0, true, 1);
+                }
                 ElytraExtra.INSTANCE.autoTakeoff();
                 handleReFly();
             }
@@ -1071,39 +1239,39 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
         // Fastest-horizontal-speed waveform from elytra-strategy-lab.
         // Values are already converted to Minecraft pitch convention.
         private static final float[] DESCEND_PITCH = {
-            90f, 90f, 90f, 90f, 90f, 60.58f, 35.51f, 35.51f, 34.63f, 32.91f, 32.68f, 34.1f,
-            34.15f, 33.95f, 35.32f, 32.8f, 34.16f, 34.37f, 34.44f, 33.33f, 33.1f, 33.36f, 33.45f, 34.25f,
-            34.02f, 33.52f, 34.7f, 33.45f, 35.28f, 33.51f, 34.43f, 33.6f, 34.43f, 35.32f, 34.9f, 34.85f,
-            34.49f, 33.82f, 34.1f, 34.67f, 34.62f, 34.56f, 34.11f, 35.66f, 34.99f, 34.59f, 36.51f, 33.2f,
-            34.74f, 35.47f, 36.95f, 34.43f, 34.52f, 34.77f, 35.46f, 35.1f, 35.05f, 35.03f, 35.65f, 34.93f,
-            35.3f, 35.5f, 36f, 36.78f, 36.43f, 35.34f, 35.52f, 35.46f, 34.98f, 36.05f, 35.62f, 37.01f,
-            36f, 35.43f, 36.01f, 35.68f, 36.29f, 36.33f, 37.04f, 36.04f, 37.39f, 36.89f, 35.47f, 36.55f,
-            36.18f, 36.89f, 36.99f, 36.85f, 36.32f, 35.7f, 36.72f, 38.21f, 36.74f, 37.49f, 37.22f, 37.56f,
-            36.8f, 37.57f, 36.92f, 37.7f, 38.11f, 37.15f, 37.42f, 37.46f, 38.23f, 36.45f, 38.22f, 37.67f,
-            37.92f, 38.04f, 38.4f, 38.06f, 38.03f, 38.15f, 37.95f, 38.59f, 38.92f, 37.45f, 38.56f, 38.85f,
-            38.52f, 38.49f, 38.68f, 38.81f, 39.07f, 39.09f, 38.93f, 38.69f, 39.22f, 39.19f, 39.41f, 39.23f,
-            38.45f, 40.08f, 39.56f, 39.73f, 38.62f, 39.65f, 39.87f, 39.9f, 40.2f, 39.88f, 39.42f, 39.84f,
-            40f, 40.21f, 40.45f, 40.98f, 40.16f, 40.33f, 40.53f, 40.58f, 39.87f, 40.78f, 40.16f, 41.1f,
-            40.49f, 41.57f, 41.03f, 41.22f, 41.33f, 41.32f, 40.56f, 41.54f, 41.57f, 41.28f, 41.72f, 41.42f,
-            41.98f, 41.25f, 42.18f, 42.2f, 42.27f, 41.48f, 42.35f, 41.53f, 41.68f, 42.5f, 42.68f, 42.49f,
-            42.55f, 42.47f, 42.61f, 42.81f, 42.77f, 42.75f, 42.84f, 42.89f, 43.06f, 43.18f, 43.04f, 43.17f,
-            43.28f, 43.42f, 43.38f, 43.78f, 43.55f, 43.76f, 43.79f, 43.72f, 43.72f, 44.06f, 44.01f, 44.21f,
-            44.02f, 44.54f, 44.42f, 44.51f, 44.57f, 44.54f, 44.72f, 44.82f, 44.82f, 44.84f, 44.94f, 44.89f,
-            44.83f, 44.75f, 44.63f, 44.47f, 44.21f, 43.28f, 54.28f, 49.12f, 36.59f, 90f, 0.01f, 41.59f,
-            49.55f, 48.29f, 47.38f, 46.89f, 46.49f, 46.23f, 46.11f, 46.01f, 46.09f, 46.16f, 46.29f, 46.76f,
-            46.89f, 47.31f, 47.72f, 48.62f, 49.51f, 50.63f, 52.01f, 0.01f, 90f, 45.96f, 42.27f, 39.4f,
-            33.53f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f,
-            0f, 0f
+                90f, 90f, 90f, 90f, 90f, 60.58f, 35.51f, 35.51f, 34.63f, 32.91f, 32.68f, 34.1f,
+                34.15f, 33.95f, 35.32f, 32.8f, 34.16f, 34.37f, 34.44f, 33.33f, 33.1f, 33.36f, 33.45f, 34.25f,
+                34.02f, 33.52f, 34.7f, 33.45f, 35.28f, 33.51f, 34.43f, 33.6f, 34.43f, 35.32f, 34.9f, 34.85f,
+                34.49f, 33.82f, 34.1f, 34.67f, 34.62f, 34.56f, 34.11f, 35.66f, 34.99f, 34.59f, 36.51f, 33.2f,
+                34.74f, 35.47f, 36.95f, 34.43f, 34.52f, 34.77f, 35.46f, 35.1f, 35.05f, 35.03f, 35.65f, 34.93f,
+                35.3f, 35.5f, 36f, 36.78f, 36.43f, 35.34f, 35.52f, 35.46f, 34.98f, 36.05f, 35.62f, 37.01f,
+                36f, 35.43f, 36.01f, 35.68f, 36.29f, 36.33f, 37.04f, 36.04f, 37.39f, 36.89f, 35.47f, 36.55f,
+                36.18f, 36.89f, 36.99f, 36.85f, 36.32f, 35.7f, 36.72f, 38.21f, 36.74f, 37.49f, 37.22f, 37.56f,
+                36.8f, 37.57f, 36.92f, 37.7f, 38.11f, 37.15f, 37.42f, 37.46f, 38.23f, 36.45f, 38.22f, 37.67f,
+                37.92f, 38.04f, 38.4f, 38.06f, 38.03f, 38.15f, 37.95f, 38.59f, 38.92f, 37.45f, 38.56f, 38.85f,
+                38.52f, 38.49f, 38.68f, 38.81f, 39.07f, 39.09f, 38.93f, 38.69f, 39.22f, 39.19f, 39.41f, 39.23f,
+                38.45f, 40.08f, 39.56f, 39.73f, 38.62f, 39.65f, 39.87f, 39.9f, 40.2f, 39.88f, 39.42f, 39.84f,
+                40f, 40.21f, 40.45f, 40.98f, 40.16f, 40.33f, 40.53f, 40.58f, 39.87f, 40.78f, 40.16f, 41.1f,
+                40.49f, 41.57f, 41.03f, 41.22f, 41.33f, 41.32f, 40.56f, 41.54f, 41.57f, 41.28f, 41.72f, 41.42f,
+                41.98f, 41.25f, 42.18f, 42.2f, 42.27f, 41.48f, 42.35f, 41.53f, 41.68f, 42.5f, 42.68f, 42.49f,
+                42.55f, 42.47f, 42.61f, 42.81f, 42.77f, 42.75f, 42.84f, 42.89f, 43.06f, 43.18f, 43.04f, 43.17f,
+                43.28f, 43.42f, 43.38f, 43.78f, 43.55f, 43.76f, 43.79f, 43.72f, 43.72f, 44.06f, 44.01f, 44.21f,
+                44.02f, 44.54f, 44.42f, 44.51f, 44.57f, 44.54f, 44.72f, 44.82f, 44.82f, 44.84f, 44.94f, 44.89f,
+                44.83f, 44.75f, 44.63f, 44.47f, 44.21f, 43.28f, 54.28f, 49.12f, 36.59f, 90f, 0.01f, 41.59f,
+                49.55f, 48.29f, 47.38f, 46.89f, 46.49f, 46.23f, 46.11f, 46.01f, 46.09f, 46.16f, 46.29f, 46.76f,
+                46.89f, 47.31f, 47.72f, 48.62f, 49.51f, 50.63f, 52.01f, 0.01f, 90f, 45.96f, 42.27f, 39.4f,
+                33.53f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f,
+                0f, 0f
         };
 
         private static final float[] ASCEND_PITCH = {
-            -20.21f, -42.72f, -89.95f, -89.74f, -88.58f, -86.5f, -83.26f, -78.78f, -73.57f, -68.2f, -64.59f, -61.57f,
-            -58.96f, -56.66f, -54.51f, -52.47f, -50.73f, -49f, -47.36f, -45.91f, -44.42f, -43.2f, -41.95f, -40.75f,
-            -39.65f, -38.54f, -37.52f, -36.52f, -35.55f, -34.64f, -33.7f, -32.9f, -32.09f, -31.27f, -30.5f, -29.8f,
-            -29.06f, -28.35f, -27.65f, -27.01f, -26.36f, -25.66f, -25.09f, -24.47f, -23.9f, -23.32f, -22.71f, -22.16f,
-            -21.59f, -21.04f, -20.51f, -19.95f, -19.48f, -18.81f, -18.38f, -17.84f, -17.34f, -16.74f, -16.11f, -15.67f,
-            -15.13f, -14.52f, -13.95f, -13.34f, -12.7f, -12f, -11.36f, -10.64f, -9.73f, -9.02f, -8.11f, -7.03f, -5.97f,
-            -4.76f, -3.41f, -1.81f, -0.25f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 90f, 90f, 90f, 90f, 90f
+                -20.21f, -42.72f, -89.95f, -89.74f, -88.58f, -86.5f, -83.26f, -78.78f, -73.57f, -68.2f, -64.59f, -61.57f,
+                -58.96f, -56.66f, -54.51f, -52.47f, -50.73f, -49f, -47.36f, -45.91f, -44.42f, -43.2f, -41.95f, -40.75f,
+                -39.65f, -38.54f, -37.52f, -36.52f, -35.55f, -34.64f, -33.7f, -32.9f, -32.09f, -31.27f, -30.5f, -29.8f,
+                -29.06f, -28.35f, -27.65f, -27.01f, -26.36f, -25.66f, -25.09f, -24.47f, -23.9f, -23.32f, -22.71f, -22.16f,
+                -21.59f, -21.04f, -20.51f, -19.95f, -19.48f, -18.81f, -18.38f, -17.84f, -17.34f, -16.74f, -16.11f, -15.67f,
+                -15.13f, -14.52f, -13.95f, -13.34f, -12.7f, -12f, -11.36f, -10.64f, -9.73f, -9.02f, -8.11f, -7.03f, -5.97f,
+                -4.76f, -3.41f, -1.81f, -0.25f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 90f, 90f, 90f, 90f, 90f
         };
 
         private static final int STATE_DESCEND = STATE_GLIDE;
@@ -1563,7 +1731,7 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
             outputTravelStats(ti);
             if (mc.player != null) {
                 mc.player.setOnGround(false);
-                ClientPlayerAccess.of(mc.player).setForceNoFall(true);
+                PlayerNoFallStatusAccess.of(mc.player).setForceNoFall(true);
             }
             travelTask = null;
             MovTasks.doingTp = false; // 合并 cancel 清理
@@ -1601,6 +1769,7 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
     }
 
     public void onTravelCancel() {
+        cancelReplenishFlow();
         TravelInfo lastInfo = travelTask;
         if (lastInfo != null) {
             lastInfo.stop = true;

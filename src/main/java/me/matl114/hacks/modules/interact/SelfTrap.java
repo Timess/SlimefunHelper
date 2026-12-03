@@ -326,7 +326,8 @@ public class SelfTrap extends BaseModule {
                 }
             }
             boolean completed = InteractionTasks.handlePlaceMode(
-                    mode.get(), hitResult.val(), offhandOk ? Hand.OFF_HAND : Hand.MAIN_HAND, swingHand.get());
+                            mode.get(), hitResult.val(), offhandOk ? Hand.OFF_HAND : Hand.MAIN_HAND, swingHand.get())
+                    .isFinished();
             placeCount++;
             if (!completed || placeCount >= maxPlace) {
                 break;

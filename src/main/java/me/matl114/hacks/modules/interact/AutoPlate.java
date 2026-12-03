@@ -226,10 +226,13 @@ public class AutoPlate extends BaseModule {
                 if (!InteractionTasks.canHandleInteract(mode.get(), blockHitResult.val())) break;
                 if (InvExtra.INSTANCE.swapItemToHotbarCache(supplyBlock) == null) break;
                 boolean completed = useBlockRotate.get()
-                        ? BlockRotate.INSTANCE.handleYawDeceivePlace(
-                                mode.get(), blockHitResult.val(), Hand.MAIN_HAND, state, swingHand.get())
+                        ? BlockRotate.INSTANCE
+                                .handleYawDeceivePlace(
+                                        mode.get(), blockHitResult.val(), Hand.MAIN_HAND, state, swingHand.get())
+                                .isFinished()
                         : InteractionTasks.handlePlaceMode(
-                                mode.get(), blockHitResult.val(), Hand.MAIN_HAND, swingHand.get());
+                                        mode.get(), blockHitResult.val(), Hand.MAIN_HAND, swingHand.get())
+                                .isFinished();
                 if (completed) {
                     mc.world.setBlockState(bp, state, WorldUtils.UPDATE_BLOCK_NO_PHYSICS);
                 }
