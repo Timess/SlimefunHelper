@@ -553,7 +553,6 @@ public class Attack extends BaseModule {
         return horizontalView.dotProduct(directionToAttacker) >= 0.0D;
     }
 
-    @ApiMethod
     public static void attackWithCritic(PlayerEntity player, Entity target, boolean swing) {
         //        if (criticSprint) {
         //            mc.getNetworkHandler()

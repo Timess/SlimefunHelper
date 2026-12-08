@@ -76,12 +76,12 @@ public class FilterService {
             String str1 = str.substring(1);
             return i.recipeId().toLowerCase(Locale.ROOT).contains(str1.toLowerCase(Locale.ROOT));
         } else {
-            return nameMatch(i.output().getName().getString().replaceAll("§.", ""), str);
+            return nameMatch(ChatUtils.getDisplayedItem(i.output()).getString().replaceAll("§.", ""), str);
         }
     };
     public static BiPredicate<String, ItemStack> ITEM_FILTER = (str, i) -> {
         if (str == null || str.isEmpty()) return true;
-        return nameMatch(i.getName().getString().replaceAll("§.", ""), str);
+        return nameMatch(ChatUtils.getDisplayedItem(i).getString().replaceAll("§.", ""), str);
     };
 
     public static Filter<String> STRING_FILTER = (str, i, bl) -> {

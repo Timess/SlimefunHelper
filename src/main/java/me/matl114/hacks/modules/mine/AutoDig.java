@@ -75,7 +75,7 @@ public class AutoDig extends BaseModule {
         }
 
         Box playerBox = mc.player.getBoundingBox();
-        if (removeTargetsNoLongerUnderfoot(playerBox) || !QueueMine.INSTANCE.breakRequest.isEmpty()) {
+        if (removeTargetsNoLongerUnderfoot(playerBox) || !QueueMine.INSTANCE.isEmpty()) {
             return;
         }
 

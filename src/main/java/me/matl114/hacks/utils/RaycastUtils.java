@@ -4,7 +4,6 @@ import com.google.common.base.Preconditions;
 import com.mojang.datafixers.util.Pair;
 import java.util.*;
 import java.util.function.Predicate;
-import me.matl114.utils.ApiMethod;
 import me.matl114.utils.world.AlignedFace;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
@@ -23,7 +22,6 @@ import net.minecraft.world.RaycastContext;
 import org.jetbrains.annotations.Nullable;
 
 /** Client-side block, entity, and voxel traversal raycast helpers. */
-@ApiMethod
 public class RaycastUtils {
     private static final MinecraftClient mc = MinecraftClient.getInstance();
 

@@ -207,7 +207,6 @@ public class ChestHistory extends BaseModule {
         }
     }
 
-    @ApiMethod
     public Entry getEntry(ContainerPosition containerPosition) {
         var re = screens.get(containerPosition);
         return re == null ? null : re.getValue();
@@ -259,14 +258,12 @@ public class ChestHistory extends BaseModule {
                 && metadataHolder.getMetadata().get(this, KEY_SHULKER_BOX_PLACED_BY_PLAYER) != null;
     }
 
-    @ApiMethod
     public Entry getTrackedEnderChestEntry() {
         return currentEnderChestEntry;
     }
 
     private static final List<ItemStack> EMPTY_LIST = Collections.nCopies(27, ItemStack.EMPTY);
 
-    @ApiMethod
     public Inventory getTrackedEnderChestInventory() {
         if (currentEnderChestEntry != null) {
             return currentEnderChestEntry.getInventory();

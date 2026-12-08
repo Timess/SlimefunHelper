@@ -260,9 +260,13 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
     private static void submitFireworkPullupMotion(
             NBTRef<OptionalPrimitive<WrapEnum<ElytraExtra.Al>>> algorithm, float pitch, float yaw) {
         if (!ElytraExtra.INSTANCE.canFireworkControlMotion()) return;
-        double speed = ElytraExtra.INSTANCE.rocketBoostSpeed.get();
+        double speed = FireworkExtra.INSTANCE.rocketBoostSpeed.get();
         ElytraExtra.INSTANCE.submitFireworkMotion(new ElytraMotion(
-                algorithm.get().asOptional().map(WrapEnum::get).orElse(null), pitch, yaw, speed, speed));
+                algorithm.get().asOptional().map(WrapEnum::get).orElse(ElytraExtra.Al.VANILLA),
+                pitch,
+                yaw,
+                speed,
+                speed));
     }
 
     public FlagRef clearTargetWhenExit =
@@ -900,14 +904,12 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
                 return;
             }
             ElytraMotion motion = event.context();
-            if (motion.algorithm() == null) return;
+            if (motion.algorithm().isIn(ElytraExtra.Al.VANILLA, ElytraExtra.Al.MOTION)) return;
             Vec2f rotation = EntityUtils.rotationToPitchYaw(elytraRotation);
-            if (MovTasks.getElytraFlight().useAutoRescale.get() && ElytraExtra.INSTANCE.autoRescale.get()) {
-                rotation = pullingUp
-                        ? ElytraOptimizeUtils.calculateBestPullupSpeed(rotation.x, rotation.y, motion.algorithm())
-                        : ElytraOptimizeUtils.calculateBestDownForwardSpeed(
-                                rotation.x, rotation.y, motion.algorithm(), false, true);
-            }
+            rotation = pullingUp
+                    ? ElytraOptimizeUtils.calculateBestPullupSpeed(rotation.x, rotation.y, motion.algorithm())
+                    : ElytraOptimizeUtils.calculateBestDownForwardSpeed(
+                            rotation.x, rotation.y, motion.algorithm(), false, true);
             motion.rotation(rotation);
         }
     }
@@ -1399,8 +1401,8 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
             landing = null;
             rocketBoostTurnedOn = false;
             if (control.useFireworksBoostAngle.get()) {
-                rocketBoostTurnedOn = !ElytraExtra.INSTANCE.rocketBoost.get();
-                ElytraExtra.INSTANCE.rocketBoost.set(true);
+                rocketBoostTurnedOn = !FireworkExtra.INSTANCE.rocketBoost.get();
+                FireworkExtra.INSTANCE.rocketBoost.set(true);
             }
         }
 
@@ -1409,7 +1411,7 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
             super.onStop();
             clearForcedSlowFall();
             if (rocketBoostTurnedOn) {
-                ElytraExtra.INSTANCE.rocketBoost.set(false);
+                FireworkExtra.INSTANCE.rocketBoost.set(false);
                 rocketBoostTurnedOn = false;
             }
         }
@@ -1548,7 +1550,7 @@ public class TravellingControl extends BaseModule implements LegalMovementManage
             double diagonalYaw = Math.floor((mc.player.getYaw() + 45.0) / 90.0) * 90.0 + 45.0;
             PlayerStateManager.setPlayerYawSafe(mc.player, (float) diagonalYaw);
             Vec2f boostRotation = ElytraOptimizeUtils.calculateBestPullUpRotation(
-                    (float) diagonalYaw, ElytraExtra.INSTANCE.autoRescaleAl.get());
+                    (float) diagonalYaw, FireworkExtra.INSTANCE.fireworkBoostAl.get());
             PlayerStateManager.setPlayerYawSafe(mc.player, boostRotation.y);
             float pitch = boostRotation.x;
             EntityUtils.setEntityPitchSafe(mc.player, pitch);

@@ -157,17 +157,13 @@ public final class InteractionQueue {
                             result.hitResult() != null && result.hitResult().val() instanceof BlockHitResult blockHit
                                     ? blockHit
                                     : null;
-                    if (hit == null) {
-                        clear();
-                        return;
-                    }
-                    InteractResult result0 = place(request, item, hit);
-                    if (!result0.isSuccess()) {
+                    InteractResult result0 = hit == null ? null : place(request, item, hit);
+                    if (result0 != null && !result0.isSuccess()) {
                         clear();
                         return;
                     }
                     requests.removeFirst();
-                    if (result0.isFinished()) {
+                    if (result0 == null || result0.isFinished()) {
                         request.successCallback(this);
                     } else if (result0.isDelayedFinish()) {
                         Tasks.scheduleDelayed(

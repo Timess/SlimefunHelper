@@ -1645,7 +1645,6 @@ public class InteractionTasks {
         return RaycastUtils.rayTraceSpecificEntity(targetBlock).orElse(null);
     }
 
-    @ApiMethod
     @Getter
     public static final ModuleGroup moduleManager = new ModuleGroup("Interaction");
 

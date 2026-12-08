@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Objects;
 import net.minecraft.component.ComponentType;
 import net.minecraft.component.DataComponentTypes;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 
 public record ReplenishTemplate(ItemStack stackTemplate, int hash) {
@@ -13,6 +14,11 @@ public record ReplenishTemplate(ItemStack stackTemplate, int hash) {
 
     public static ReplenishTemplate of(ItemStack stack) {
         return new ReplenishTemplate(stack);
+    }
+
+    /** Template of {@code item} with its default components. */
+    public static ReplenishTemplate of(Item item) {
+        return new ReplenishTemplate(new ItemStack(item));
     }
 
     private static int hashTemplate(ItemStack stack) {

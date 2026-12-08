@@ -138,12 +138,12 @@ public class BaritoneFix extends BaseModule {
         }
         ElytraMotion motion = event.context();
         motion.algorithm(
-                baritoneUseRocketBoostMode.get().asOptional().map(WrapEnum::get).orElse(null));
+                baritoneUseRocketBoostMode.get().asOptional().map(WrapEnum::get).orElse(ElytraExtra.Al.VANILLA));
         var rotation = hooks.getBaritoneCurrentMoveRot(mc.player);
         if (rotation.hasRotate()) {
             float pitch = rotation.getPitch(mc.player.getPitch());
             float yaw = rotation.getYaw(mc.player.getYaw());
-            if (motion.algorithm() != null
+            if (!motion.algorithm().isIn(ElytraExtra.Al.VANILLA, ElytraExtra.Al.MOTION)
                     && pitch == PlayerStateManager.INSTANCE.lastPitch
                     && yaw == PlayerStateManager.INSTANCE.lastYaw) {
                 hooks.updateBaritoneLookTarget(pitch, yaw + 0.01F);

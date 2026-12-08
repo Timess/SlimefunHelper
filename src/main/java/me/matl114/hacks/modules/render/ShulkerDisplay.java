@@ -23,6 +23,8 @@ import me.matl114.hacks.utils.config.WidgetPos;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.*;
 import me.matl114.utils.ColorUtils;
+import me.matl114.utils.ScreenUtils;
+import me.matl114.utils.collections.Point;
 import me.matl114.utils.inventory.ItemStackSample;
 import me.matl114.versioned.api.VDrawContext;
 import net.minecraft.block.ShulkerBoxBlock;
@@ -31,6 +33,7 @@ import net.minecraft.component.DataComponentTypes;
 import net.minecraft.item.BlockItem;
 import net.minecraft.item.ItemStack;
 import net.minecraft.screen.slot.Slot;
+import net.minecraft.text.Text;
 import net.minecraft.text.TextColor;
 import net.minecraft.util.DyeColor;
 import net.minecraft.util.Formatting;
@@ -70,6 +73,9 @@ public class ShulkerDisplay extends BaseModule {
     public final FlagRef filterEmpty =
             builder(root.add("filter-empty"), Boolean.class).defaultValue(false).build();
 
+    public final FlagRef hideTooltips =
+            flagBuilder(root.add("hide-tooltips-when-show")).build();
+
     public final NBTRef<WidgetPos> renderPos = builder(root.add("render-pos"), WidgetPos.class)
             .defaultValue(new WidgetPos(0, 0.0D, 0.0D, 0, 0))
             .build();
@@ -90,6 +96,7 @@ public class ShulkerDisplay extends BaseModule {
         super.registerAll();
         registerListener(Listener.getPostTick(), this::prepareCompressedContents);
         registerListener(RenderListener.getRenderScreen().getChannel(HandledScreen.class), this::onRenderScreen);
+        registerListener(RenderListener.getTooltipShow(), this::onTooltipsShow);
     }
 
     private void prepareCompressedContents() {
@@ -136,6 +143,22 @@ public class ShulkerDisplay extends BaseModule {
             y = renderPos.get().getWindowY(mc.getWindow());
         }
         renderPreview(context, hovered.getStack(), x, y, false);
+    }
+
+    private void onTooltipsShow(Event<List<Text>> eventContext) {
+        if (checkNull()) return;
+        if (!enable.get() || !hideTooltips.get()) return;
+        if (!(mc.currentScreen instanceof HandledScreen<?> handled)) return;
+        HandledScreenAccess screenAccess = HandledScreenAccess.of(handled);
+        Point mouseCoord = ScreenUtils.getMouseCoord(mc);
+        Slot hovered = screenAccess.reallyGetSlotAt(mouseCoord.x, mouseCoord.y);
+        if (hovered == null || !isShulker(hovered.getStack())) {
+            return;
+        }
+        if (!ItemStack.areItemsAndComponentsEqual(hovered.getStack(), eventContext.getArgs(0))) {
+            return;
+        }
+        eventContext.cancel();
     }
 
     private void renderAll(VDrawContext context, HandledScreen<?> screen, double mouseX, double mouseY) {

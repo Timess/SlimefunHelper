@@ -789,6 +789,11 @@ public class MineExtra extends BaseModule {
         return tickUpdateMiningProgress(pos, considerCooldown, getDefaultGhostHand());
     }
 
+    /**
+     * Advances the mining of {@code pos} by one tick. Returns whether this call finished breaking the block: a START
+     * packet that breaks it instantly (or creative mode), or a STOP packet sent because the progress is complete. A
+     * tick skipped by the cooldown, a started or continued break, and an air block being mined return false.
+     */
     public boolean tickUpdateMiningProgress(
             BlockPos pos, boolean considerCooldown, Optional<GhostHandMode> ghostHandMode) {
         PlayerInteractionAccess access = PlayerInteractionAccess.of(mc.interactionManager);
@@ -797,28 +802,24 @@ public class MineExtra extends BaseModule {
         if (considerCooldown) {
             int cooldown = getMiningPacketCooldown(1);
             if (cooldown > 0) {
-                return true;
+                return false;
             }
         }
-        BlockState state;
         if (mc.player.getAbilities().creativeMode) {
             access.sendStartBreakPacket(pos, ghostHandMode);
             return true;
         } else if (Objects.equals(access.getCurrentMiningPos(), pos)) {
-            state = mc.world.getBlockState(pos);
-            if (state.isAir()) {
+            if (mc.world.getBlockState(pos).isAir()) {
                 return false;
-            } else {
-                access.breakIfComplete(ghostHandMode);
-                return true;
             }
+            return access.breakIfComplete(ghostHandMode);
         } else {
             boolean instantBreak = access.sendStartBreakPacket(pos, ghostHandMode);
             // same as the injected quickMine
             if (!instantBreak && quickMine.get()) {
-                access.breakIfComplete();
+                return access.breakIfComplete(ghostHandMode);
             }
-            return true;
+            return instantBreak;
         }
     }
 

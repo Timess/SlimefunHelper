@@ -39,7 +39,6 @@ import net.minecraft.util.crash.CrashException;
 import net.minecraft.util.crash.CrashReport;
 import net.minecraft.util.crash.CrashReportSection;
 
-@ApiMethod
 public class ScreenUtils {
     public static Point getMouseCoord(MinecraftClient client) {
         return getMouseCoord(client, client.mouse);

@@ -5,7 +5,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import me.matl114.utils.Debug;
 
 public class ScheduleService {
-    private static final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2);
+    private static final ScheduledExecutorService scheduler =
+            Executors.newScheduledThreadPool(2, Thread.ofPlatform().daemon().factory());
     private static final ConcurrentHashMap<String, ScheduledFuture<?>> runningRepeatingTasks =
             new ConcurrentHashMap<>();
     private static final AtomicInteger taskIdGenerator = new AtomicInteger(0);

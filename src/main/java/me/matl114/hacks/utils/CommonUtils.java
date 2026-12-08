@@ -2,7 +2,6 @@ package me.matl114.hacks.utils;
 
 import java.io.File;
 import java.util.List;
-import me.matl114.utils.ApiMethod;
 import me.matl114.utils.world.ChunkIterator;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.registry.RegistryKey;
@@ -12,7 +11,6 @@ import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.dimension.DimensionOptions;
 import net.minecraft.world.dimension.DimensionType;
 
-@ApiMethod
 public class CommonUtils {
     public static int parseIntOrDefault(String value, int defaultValue) {
         try {

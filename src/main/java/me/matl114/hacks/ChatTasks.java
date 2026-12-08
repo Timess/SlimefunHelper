@@ -20,7 +20,6 @@ public class ChatTasks {
     public static void init() {}
 
     @Getter
-    @ApiMethod
     public static final ModuleGroup moduleManager = new ModuleGroup("Chat");
 
     @Getter
@@ -76,24 +75,20 @@ public class ChatTasks {
     // ========================================== utilities ========================================
     private static final MinecraftClient mc = MinecraftClient.getInstance();
 
-    @ApiMethod
     public static MutableText createCallbackText(Runnable callback) {
         return createCallbackText(Text.translatable("widget.chat.callback.confirm"), callback);
     }
 
-    @ApiMethod
     public static MutableText createCallbackText(MutableText text, Runnable callback) {
         return text.styled(style ->
                 style.withClickEvent(createCallbackClickAction(callback)).withFormatting(Formatting.GREEN));
     }
 
-    @ApiMethod
     public static ClickEvent createCallbackClickAction(Runnable callback) {
         return ChatUtils.getRunCommand(
                 MainCommand.getMainCommandPrefix() + "callback " + createCallbackSession(callback));
     }
 
-    @ApiMethod
     public static int createCallbackSession(Runnable callback) {
         return BuiltInCommand.createCallbackSession(callback);
     }
@@ -115,7 +110,6 @@ public class ChatTasks {
         }
     }
 
-    @ApiMethod
     public static boolean sendRemoteCommand(String command) {
         return remoteCommand != null && remoteCommand.sendRemoteCommand(command);
     }

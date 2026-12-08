@@ -45,7 +45,6 @@ import net.minecraft.util.dynamic.Codecs;
  * list, or a screen-handler slot index. Methods returning an {@link Inventory} document whether
  * they expose a backing inventory, a slot-backed segment, or a read-only view.
  */
-@ApiMethod
 public class InventoryUtils {
     /** Returns the inventory itself as an iterable over its stacks. */
     public static Iterable<ItemStack> iterable(Inventory inventory) {

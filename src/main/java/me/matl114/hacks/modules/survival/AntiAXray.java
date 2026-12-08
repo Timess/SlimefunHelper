@@ -16,7 +16,6 @@ import me.matl114.managers.config.FlagRef;
 import me.matl114.managers.config.IntRef;
 import me.matl114.managers.config.KeyBindRef;
 import me.matl114.managers.input.MultiKeyBind;
-import me.matl114.utils.ApiMethod;
 import net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
@@ -78,7 +77,6 @@ public class AntiAXray extends BaseModule {
         simpleDetection.clear();
     }
 
-    @ApiMethod
     public void doSimpleDetection() {
         int limitation = 0;
         for (var testPos : InteractExtra.INSTANCE.getCurrentInteractBlocksAround(mc.player.getPos())) {

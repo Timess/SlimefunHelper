@@ -966,6 +966,11 @@ public class PathingSchedular {
         return null;
     }
 
+    /** Whether a player can stand with feet at {@code standPos}: a solid block below and two passable blocks. */
+    public static boolean isStandablePos(BlockPos standPos) {
+        return standPos != null && isValidLandingSpot(standPos.down(), standPos);
+    }
+
     private static boolean isValidLandingSpot(BlockPos supportPos, BlockPos standPos) {
         if (mc.world == null || mc.player == null) {
             return false;
@@ -1034,6 +1039,10 @@ public class PathingSchedular {
         return currentWaitingOpenContainer != null
                 || !optionalHasShulkerBoxOrChestSource.isEmpty()
                 || InventoryUtils.findPlayerItem(this::canUseToExpandStorage, false, false) != null;
+    }
+
+    public boolean isProcessing() {
+        return machine.getState() == State.PROCESS.ordinal();
     }
 
     public static boolean isCurrentPathing() {

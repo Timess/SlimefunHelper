@@ -10,7 +10,6 @@ import net.minecraft.text.Text;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-@ApiMethod
 public class Debug {
     @Getter
     private static Logger logger = LoggerFactory.getLogger("SlimefunHelper");

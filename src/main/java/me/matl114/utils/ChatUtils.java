@@ -12,6 +12,8 @@ import java.util.stream.Stream;
 import me.matl114.renderer.TextRenderers;
 import me.matl114.utils.chat.SimpleOrderedTextVisitor;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.text.*;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Language;
@@ -90,7 +92,6 @@ public class ChatUtils {
         TextColor.FORMATTING_TO_COLOR.forEach((f, t) -> colorToFormat.put(t, f));
     }
 
-    @ApiMethod
     public static MutableText textFromLegacyString(String value) {
         if (value == null) {
             return Text.empty();
@@ -103,7 +104,6 @@ public class ChatUtils {
         return builder.end().build();
     }
 
-    @ApiMethod
     public static List<Text> multiLineTextFromLegacyString(String value, int widthLimit) {
         if (value == null) {
             return List.of();
@@ -260,7 +260,6 @@ public class ChatUtils {
         return texts;
     }
 
-    @ApiMethod
     public static List<Text> splitToMultiLineText(Text text, int widthLimit) {
         List<Text> texts = new ArrayList<>();
         TextBuilder builder = new TextBuilder();
@@ -327,13 +326,11 @@ public class ChatUtils {
         return len;
     }
 
-    @ApiMethod
     public static Stream<Text> textStream(Text comp) {
         return com.google.common.collect.Streams.concat(
                 new Stream[] {Stream.of(comp), comp.getSiblings().stream().flatMap(ChatUtils::textStream)});
     }
 
-    @ApiMethod
     public static String textToLegacyString(Text component) {
         if (component == null) return "";
         StringBuilder out = new StringBuilder();
@@ -389,7 +386,6 @@ public class ChatUtils {
         return out.toString();
     }
 
-    @ApiMethod
     public static String textToPlainString(Text component) {
         if (component == null) return "";
         StringBuilder out = new StringBuilder();
@@ -402,12 +398,10 @@ public class ChatUtils {
         return out.toString();
     }
 
-    @ApiMethod
     public static String removeColorCode(String str) {
         return str.replaceAll("§.", "");
     }
 
-    @ApiMethod
     public static String translatedTextToLegacyString(Text component) {
         if (component == null) return "";
         StringBuilder out = new StringBuilder();
@@ -467,7 +461,6 @@ public class ChatUtils {
         return out.toString();
     }
 
-    @ApiMethod
     public static String orderedTextToLegacyString(OrderedText... text) {
         if (text == null) return "";
         StringBuilder out = new StringBuilder();
@@ -526,7 +519,6 @@ public class ChatUtils {
         return out.toString();
     }
 
-    @ApiMethod
     public static String translateAlternateColorCodes(
             char altColorChar, char translateTo, @NotNull String textToTranslate) {
         Preconditions.checkArgument(textToTranslate != null, "Cannot translate null text");
@@ -541,7 +533,6 @@ public class ChatUtils {
         return new String(b);
     }
 
-    @ApiMethod
     public static String textToString(Text com) {
         try {
             String val = textToLegacyString(com);
@@ -551,7 +542,6 @@ public class ChatUtils {
         }
     }
 
-    @ApiMethod
     public static MutableText stringToText(String origin) {
         try {
             String val = translateAlternateColorCodes('&', '§', origin);
@@ -561,7 +551,6 @@ public class ChatUtils {
         }
     }
 
-    @ApiMethod
     public static Text getDisplayedLocation(double x, double z) {
         String suffixDirection = "";
         if (mc.player != null) {
@@ -577,17 +566,14 @@ public class ChatUtils {
                 .formatted(Formatting.GREEN);
     }
 
-    @ApiMethod
     public static Text getDisplayedLocation(Vec3d vec3d) {
         return getDisplayedLocation(vec3d.x, vec3d.y, vec3d.z);
     }
 
-    @ApiMethod
     public static Text getDisplayedLocationDouble(Vec3d vec3d) {
         return getDisplayedLocationDouble(vec3d.x, vec3d.y, vec3d.z);
     }
 
-    @ApiMethod
     public static Text getDisplayedLocationDouble(double x, double y, double z) {
         String suffixDirection = "";
         if (mc.player != null) {
@@ -603,7 +589,6 @@ public class ChatUtils {
                 .formatted(Formatting.GREEN);
     }
 
-    @ApiMethod
     public static Text getDisplayedLong(long l) {
         return Text.literal("[" + Long.toString(l) + "]")
                 .setStyle(Style.EMPTY
@@ -612,7 +597,6 @@ public class ChatUtils {
                 .formatted(Formatting.GREEN);
     }
 
-    @ApiMethod
     public static Text getDisplayedLocation(double x, double y, double z) {
         String suffixDirection = "";
         if (mc.player != null) {
@@ -628,13 +612,11 @@ public class ChatUtils {
                 .formatted(Formatting.GREEN);
     }
 
-    @ApiMethod
     public static MutableText getClickCopyTargetText(String literal) {
         String targetShow = "[%s]".formatted(literal);
         return getClickCopyText(targetShow, literal);
     }
 
-    @ApiMethod
     public static MutableText getClickCopyText(String literal, String copy) {
         return Text.literal(literal)
                 .setStyle(Style.EMPTY
@@ -642,27 +624,30 @@ public class ChatUtils {
                         .withClickEvent(new ClickEvent.CopyToClipboard(copy)));
     }
 
-    @ApiMethod
     public static ClickEvent getOpenFile(File path) {
         return new ClickEvent.OpenFile(path);
     }
 
-    @ApiMethod
     public static ClickEvent getClickCopyText(String copy) {
         return new ClickEvent.CopyToClipboard(copy);
     }
 
-    @ApiMethod
     public static ClickEvent getRunCommand(String command) {
         return new ClickEvent.RunCommand(command);
     }
 
-    @ApiMethod
     public static ClickEvent getSuggestCommand(String name) {
         return new ClickEvent.SuggestCommand(name);
     }
 
-    @ApiMethod
+    public static Text getDisplayedItem(Item item) {
+        return item.getName();
+    }
+
+    public static Text getDisplayedItem(ItemStack stack) {
+        return stack.getName();
+    }
+
     public static MutableText concatLineText(List<Text> texts) {
         int size = texts.size();
         MutableText text = Text.empty();
@@ -678,24 +663,20 @@ public class ChatUtils {
         return text;
     }
 
-    @ApiMethod
     public static MutableText getHoverShowText(String literal, List<Text> showText) {
         return Text.literal(literal)
                 .setStyle(Style.EMPTY.withHoverEvent(new HoverEvent.ShowText(concatLineText(showText))));
     }
 
-    @ApiMethod
     public static HoverEvent getHoverShowText(List<Text> showText) {
         return new HoverEvent.ShowText(concatLineText(showText));
     }
 
-    @ApiMethod
     @Nullable
     public static String parseTranslation(String key) {
         return Language.getInstance().get(key, key);
     }
 
-    @ApiMethod
     @Nullable
     public static String parseTranslation(String key, String defaultV) {
         return Language.getInstance().get(key, defaultV);
@@ -705,7 +686,6 @@ public class ChatUtils {
         return Language.getInstance().hasTranslation(key);
     }
 
-    @ApiMethod
     public static List<Text> parseTooltipsTranslation(String key, String defaultVal) {
         String tooltipValue = Language.getInstance().get(key, defaultVal);
         if (tooltipValue == null || tooltipValue.isEmpty()) return List.of();
@@ -721,7 +701,6 @@ public class ChatUtils {
         return re.getContent().toString();
     }
 
-    @ApiMethod
     public static MutableText copyText(Text text) {
         MutableText newLine = MutableText.of(text.getContent());
         newLine.setStyle(text.getStyle());
@@ -731,7 +710,6 @@ public class ChatUtils {
 
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
 
-    @ApiMethod
     public static String textToJsonString(Text text) {
         if (text == null) return null;
         try {
@@ -744,7 +722,6 @@ public class ChatUtils {
         }
     }
 
-    @ApiMethod
     public static Text textFromJsonString(String jsonRaw) {
         try {
             if (jsonRaw == null) return null;
@@ -759,12 +736,10 @@ public class ChatUtils {
         }
     }
 
-    @ApiMethod
     public static TextBuilder builder() {
         return new TextBuilder();
     }
 
-    //    @ApiMethod
     //    public static TextBuilder asBuilder(Text text) {
     //        var builder =  new TextBuilder()
     //    }

@@ -8,7 +8,6 @@ import lombok.Getter;
 import me.matl114.plugins.SlimefunHelperPlugin;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.util.Identifier;
-import org.lwjgl.system.NonnullDefault;
 
 public abstract class AbstractConfig implements Config {
     protected MapRef ref;
@@ -73,7 +72,6 @@ public abstract class AbstractConfig implements Config {
         return this;
     }
 
-    @NonnullDefault
     public Ref getOrCreate(Ref defaultValue, @Nonnull String... path) {
         Ref result = this.ref.getOrCreate(defaultValue, path);
         if (result != null) {

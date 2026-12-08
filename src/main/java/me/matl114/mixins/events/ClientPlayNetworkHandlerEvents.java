@@ -10,6 +10,7 @@ import me.matl114.accessors.access.PlayerMoveC2SPacketAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.impl.ChatRecv;
+import me.matl114.events.impl.SlotUpdate;
 import me.matl114.events.impl.Teleportation;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
@@ -41,6 +42,41 @@ import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
 @Environment(EnvType.CLIENT)
 @Mixin(ClientPlayNetworkHandler.class)
 public abstract class ClientPlayNetworkHandlerEvents {
+    @Inject(
+            method = "onScreenHandlerSlotUpdate",
+            at =
+                    @At(
+                            value = "FIELD",
+                            target =
+                                    "Lnet/minecraft/client/MinecraftClient;player:Lnet/minecraft/client/network/ClientPlayerEntity;"))
+    private void onScreenHandlerSlotUpdateEvent(ScreenHandlerSlotUpdateS2CPacket packet, CallbackInfo ci) {
+        Listener.getSlotUpdatePoint().broadcast(new SlotUpdate.Single(packet));
+    }
+
+    @Inject(
+            method = "onInventory",
+            at =
+                    @At(
+                            value = "FIELD",
+                            target =
+                                    "Lnet/minecraft/client/MinecraftClient;player:Lnet/minecraft/client/network/ClientPlayerEntity;"))
+    private void onInventorySlotUpdateEvent(InventoryS2CPacket packet, CallbackInfo ci) {
+        Listener.getSlotUpdatePoint().broadcast(new SlotUpdate.FullSync(packet));
+    }
+
+    @Inject(
+            method = "onSetCursorItem",
+            at =
+                    @At(
+                            value = "INVOKE",
+                            target =
+                                    "Lnet/minecraft/screen/ScreenHandler;setCursorStack(Lnet/minecraft/item/ItemStack;)V"))
+    private void onCursorSlotUpdateEvent(SetCursorItemS2CPacket packet, CallbackInfo ci) {
+        Listener.getSlotUpdatePoint()
+                .broadcast(new SlotUpdate.Cursor(
+                        packet, MinecraftClient.getInstance().player.currentScreenHandler.syncId));
+    }
+
     @Inject(method = "onOpenScreen", at = @At("RETURN"))
     private void onPostInventoryOpen(OpenScreenS2CPacket packet, CallbackInfo ci) {
         if (MinecraftClient.getInstance().currentScreen instanceof HandledScreen<?> screen) {

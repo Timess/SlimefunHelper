@@ -8,12 +8,10 @@ import me.matl114.hacks.modules.mine.*;
 import me.matl114.utils.*;
 import net.minecraft.util.math.*;
 
-@ApiMethod
 public class MineTasks {
     public static void init() {}
 
     @Getter
-    @ApiMethod
     public static final ModuleGroup moduleGroup = new ModuleGroup("Mine");
 
     @Getter

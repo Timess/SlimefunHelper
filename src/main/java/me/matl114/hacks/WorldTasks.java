@@ -16,7 +16,6 @@ import me.matl114.hacks.utils.CommonUtils;
 import me.matl114.hacks.utils.WorldUtils;
 import me.matl114.managers.FileManager;
 import me.matl114.managers.file.FileStorage;
-import me.matl114.utils.ApiMethod;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.nbt.NbtCompound;
@@ -63,12 +62,10 @@ public class WorldTasks {
         }
     }
 
-    @ApiMethod
     public static long getSeed() {
         return seedMap.getLong(CommonUtils.getWorldName());
     }
 
-    @ApiMethod
     public static void setSeed(long seed) {
         putSeed(CommonUtils.getWorldName(), seed);
     }
@@ -86,8 +83,10 @@ public class WorldTasks {
             60L,
             TimeUnit.SECONDS,
             new LinkedBlockingQueue<>(2500),
+            Thread.ofPlatform().daemon().factory(),
             new ThreadPoolExecutor.CallerRunsPolicy());
-    private static final Executor processExecutor = Executors.newSingleThreadExecutor();
+    private static final Executor processExecutor =
+            Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().factory());
     static int tickCounter = 0;
 
     public static void onTick(Event<Void> eventUpdate) {

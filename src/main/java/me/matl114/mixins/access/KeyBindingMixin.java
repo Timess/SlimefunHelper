@@ -14,6 +14,10 @@ public abstract class KeyBindingMixin implements KeyBindAccess {
     @Shadow
     private InputUtil.Key boundKey;
 
+    public InputUtil.Key getBoundKey() {
+        return boundKey;
+    }
+
     @Unique
     private static final MinecraftClient mc = MinecraftClient.getInstance();
 

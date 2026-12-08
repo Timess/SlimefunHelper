@@ -5,10 +5,8 @@ import com.mojang.brigadier.suggestion.Suggestion;
 import com.mojang.brigadier.tree.CommandNode;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import me.matl114.utils.ApiMethod;
 import net.minecraft.client.MinecraftClient;
 
-@ApiMethod
 public class ClientUtils {
     private static final MinecraftClient mc = MinecraftClient.getInstance();
 

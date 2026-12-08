@@ -24,6 +24,7 @@ import me.matl114.hacks.utils.AttributeUtils;
 import me.matl114.hacks.utils.DamageUtils;
 import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.PlayerInputUtils;
+import me.matl114.hacks.utils.move.ElytraOptimizeUtils;
 import me.matl114.hooks.ViaFabricPlusHooks;
 import me.matl114.managers.Tasks;
 import me.matl114.utils.*;
@@ -35,6 +36,7 @@ import me.matl114.versioned.api.VPacket;
 import me.matl114.versioned.api.VRecord;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.network.PlayerListEntry;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.*;
@@ -58,6 +60,7 @@ import net.minecraft.particle.ParticleEffect;
 import net.minecraft.particle.TintedParticleEffect;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.entry.RegistryEntry;
+import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.registry.tag.DamageTypeTags;
 import net.minecraft.registry.tag.FluidTags;
 import net.minecraft.registry.tag.TagKey;
@@ -91,6 +94,14 @@ public class PlayerStateManager extends BaseModule {
     public Vec3d lastKnownRealMovementSpeed = Vec3d.ZERO;
     // will be written in Grim clientVelocity
     public Vec3d lastKnownClientVelocity = Vec3d.ZERO;
+    // the client's own velocity (mc.player.getVelocity()) whenever lastKnownClientVelocity is written
+    public Vec3d lastClientVelocity = Vec3d.ZERO;
+    // Grim's firework-boosted start velocity for the next tick, fixed at each tick movement packet
+    public Vec3d newGrimStartVelocity = Vec3d.ZERO;
+    // Grim clears its firework candidates on a teleport (setback) and rebuilds them only after the next tick
+    // prediction:
+    // until the next tick movement packet the start velocity is the teleport velocity alone
+    public boolean newGrimCandidatesCleared = false;
     // used for average calculation
     public Vec3d lastAverageMovementSpeed = Vec3d.ZERO;
     public Vec3d lastSetBackPosition = Vec3d.ZERO;
@@ -250,6 +261,197 @@ public class PlayerStateManager extends BaseModule {
         registerListener(Listener.getPostClickSlot(), this::detectEquipmentChanges, Integer.MAX_VALUE);
     }
 
+    // onGround claimed by the last tick movement packet: the onGround this tick's travel started with
+    private boolean lastTickPacketOnGround = false;
+
+    /**
+     * Estimates the velocity vanilla carries into the next tick (Grim clientVelocity) the way the server would: only from
+     * the movement packets (positions, onGround, sprint commands), the world, and the player's persistent state
+     * (effects, attributes, abilities, the gliding flag). The live movement state of the client (its collision flags,
+     * fluid flags, input) is not read.
+     *
+     * <p>The movement is the collided displacement. Vanilla resets the collided axes (Entity.move), then runs the
+     * post-move part of the travel branch: fluid drag, nothing while gliding, gravity and friction mid-air.
+     *
+     * <p>Not modelled, left as the plain movement where it matters: jumping on climbables (no input is known), cobweb-like
+     * movement multipliers, soul sand velocity multipliers, slime bounces.
+     */
+    private Vec3d estimateClientVelocity(Vec3d from, Vec3d to, Vec3d movement, boolean packetOnGround) {
+        boolean startOnGround = lastTickPacketOnGround;
+        lastTickPacketOnGround = packetOnGround;
+        ClientPlayerEntity player = mc.player;
+        if (player == null || mc.world == null) return movement;
+        Box box = player.getBoundingBox();
+        double halfWidth = box.getLengthX() / 2.0D;
+        double height = box.getLengthY();
+        // 1. collision, as vanilla move(): request the movement from the start position, stretched by a tiny
+        // amount along each moving axis; an axis that cannot take the extra length was clipped by a block
+        Vec3d requested = extendMovement(movement);
+        Vec3d collided = MovTasks.simulateMovement(player, from, requested, false);
+        boolean blockedX = isClipped(requested.x, collided.x);
+        boolean blockedY = isClipped(requested.y, collided.y);
+        boolean blockedZ = isClipped(requested.z, collided.z);
+        boolean horizontalCollision =
+                (blockedX && Math.abs(movement.x) >= 1.0E-7D) || (blockedZ && Math.abs(movement.z) >= 1.0E-7D);
+        Vec3d velocity =
+                new Vec3d(blockedX ? 0.0D : movement.x, blockedY ? 0.0D : movement.y, blockedZ ? 0.0D : movement.z);
+        // the previous estimate is still the velocity this tick started with
+        double gravity = EntityUtils.getEffectiveGravity(player);
+        boolean falling = lastKnownClientVelocity.y <= 0.0D;
+        // 2. post-move part of LivingEntity.travel, same branch order; fluids are checked at the start position
+        Box startBox = new Box(
+                from.x - halfWidth,
+                from.y,
+                from.z - halfWidth,
+                from.x + halfWidth,
+                from.y + height,
+                from.z + halfWidth);
+        if (fluidDepth(startBox, FluidTags.WATER) >= 0.0D) {
+            float drag = lastSprint ? 0.9F : 0.8F;
+            float efficiency = (float) player.getAttributeValue(EntityAttributes.WATER_MOVEMENT_EFFICIENCY);
+            if (!startOnGround) {
+                efficiency *= 0.5F;
+            }
+            if (efficiency > 0.0F) {
+                drag += (0.54600006F - drag) * efficiency;
+            }
+            if (player.hasStatusEffect(StatusEffects.DOLPHINS_GRACE)) {
+                drag = 0.96F;
+            }
+            if (horizontalCollision && isClimbable(to)) {
+                velocity = new Vec3d(velocity.x, 0.2D, velocity.z);
+            }
+            velocity = velocity.multiply(drag, 0.800000011920929D, drag);
+            velocity = applyFluidMovingSpeed(gravity, falling, velocity);
+            return resetVerticalVelocityInFluid(player, startBox, to.y - from.y, horizontalCollision, velocity);
+        }
+        double lavaDepth = fluidDepth(startBox, FluidTags.LAVA);
+        if (lavaDepth >= 0.0D) {
+            // LivingEntity.travelInLava: getFluidHeight(LAVA) <= getSwimHeight(), a player's swim height is 0.4
+            if (lavaDepth <= player.getSwimHeight()) {
+                velocity = velocity.multiply(0.5D, 0.800000011920929D, 0.5D);
+                velocity = applyFluidMovingSpeed(gravity, falling, velocity);
+            } else {
+                velocity = velocity.multiply(0.5D);
+            }
+            if (gravity != 0.0D) {
+                velocity = velocity.add(0.0D, -gravity / 4.0D, 0.0D);
+            }
+            return resetVerticalVelocityInFluid(player, startBox, to.y - from.y, horizontalCollision, velocity);
+        }
+        if (player.isFallFlying()) {
+            // gliding drag is applied before the move
+            return velocity;
+        }
+        // walking, falling and creative flying (travelMidAir)
+        float slipperiness = startOnGround
+                ? mc.world
+                        .getBlockState(BlockPos.ofFloored(from.x, from.y - 0.500001D, from.z))
+                        .getBlock()
+                        .getSlipperiness()
+                : 1.0F;
+        float friction = slipperiness * 0.91F;
+        double y = velocity.y;
+        // vanilla also climbs while jumping; the input is unknown, so only the collision case is taken
+        if (horizontalCollision && isClimbable(to)) {
+            y = 0.2D;
+        }
+        StatusEffectInstance levitation = player.getStatusEffect(StatusEffects.LEVITATION);
+        if (levitation != null) {
+            y += (0.05D * (levitation.getAmplifier() + 1) - y) * 0.2D;
+        } else {
+            y -= gravity;
+        }
+        velocity = player.hasNoDrag()
+                ? new Vec3d(velocity.x, y, velocity.z)
+                : new Vec3d(velocity.x * friction, y * 0.98F, velocity.z * friction);
+        if (player.getAbilities().flying) {
+            // PlayerEntity.travel: creative flight keeps 0.6 of the y velocity it moved with
+            velocity = new Vec3d(velocity.x, movement.y * 0.6D, velocity.z);
+        }
+        return velocity;
+    }
+
+    private static final double COLLISION_PROBE = 1.0E-6D;
+
+    /** The movement stretched by {@link #COLLISION_PROBE} along every axis it moved on; still axes stay still. */
+    private static Vec3d extendMovement(Vec3d movement) {
+        return new Vec3d(extendAxis(movement.x), extendAxis(movement.y), extendAxis(movement.z));
+    }
+
+    private static double extendAxis(double moved) {
+        return Math.abs(moved) < 1.0E-7D ? 0.0D : moved + Math.signum(moved) * COLLISION_PROBE;
+    }
+
+    /**
+     * Like vanilla comparing requested and collided movement, but at the probe scale: the extension is far below
+     * Mth.equal's 1e-5, so an axis counts as clipped when it lost more than half of the extension.
+     */
+    private static boolean isClipped(double requested, double collided) {
+        if (requested == 0.0D) return false;
+        return Math.abs(requested) - Math.abs(collided) > COLLISION_PROBE * 0.5D
+                || Math.signum(collided) != Math.signum(requested);
+    }
+
+    /**
+     * Entity.updateMovementInFluid: how deep a fluid of the tag reaches above the bottom of the box (contracted like
+     * vanilla), the value vanilla stores as getFluidHeight; negative when the box does not touch that fluid.
+     */
+    private static double fluidDepth(Box box, TagKey<Fluid> tag) {
+        Box contracted = box.contract(0.001D);
+        int minX = MathHelper.floor(contracted.minX);
+        int maxX = MathHelper.ceil(contracted.maxX);
+        int minY = MathHelper.floor(contracted.minY);
+        int maxY = MathHelper.ceil(contracted.maxY);
+        int minZ = MathHelper.floor(contracted.minZ);
+        int maxZ = MathHelper.ceil(contracted.maxZ);
+        BlockPos.Mutable mutable = new BlockPos.Mutable();
+        double depth = -1.0D;
+        for (int x = minX; x < maxX; ++x) {
+            for (int y = minY; y < maxY; ++y) {
+                for (int z = minZ; z < maxZ; ++z) {
+                    mutable.set(x, y, z);
+                    FluidState fluidState = mc.world.getFluidState(mutable);
+                    if (fluidState.isIn(tag)) {
+                        double top = y + fluidState.getHeight(mc.world, mutable);
+                        if (top >= contracted.minY) {
+                            depth = Math.max(depth, top - contracted.minY);
+                        }
+                    }
+                }
+            }
+        }
+        return depth;
+    }
+
+    private static boolean isClimbable(Vec3d position) {
+        return mc.world.getBlockState(BlockPos.ofFloored(position)).isIn(BlockTags.CLIMBABLE);
+    }
+
+    /** LivingEntity.applyFluidMovingSpeed, with the sprint state from the sprint command packets. */
+    private Vec3d applyFluidMovingSpeed(double gravity, boolean falling, Vec3d motion) {
+        if (gravity != 0.0D && !lastSprint) {
+            double y = falling && Math.abs(motion.y - 0.005D) >= 0.003D && Math.abs(motion.y - gravity / 16.0D) < 0.003D
+                    ? -0.003D
+                    : motion.y - gravity / 16.0D;
+            return new Vec3d(motion.x, y, motion.z);
+        }
+        return motion;
+    }
+
+    /** LivingEntity.resetVerticalVelocityInFluid: climb out of the fluid at a wall. */
+    private static Vec3d resetVerticalVelocityInFluid(
+            ClientPlayerEntity player, Box startBox, double movedY, boolean horizontalCollision, Vec3d velocity) {
+        if (!horizontalCollision) return velocity;
+        // vanilla offsets the current box by (vx, vy + 0.6 - y + startY, vz); the current box is the start box moved
+        // by movedY, so that is the start box offset by (vx, vy + 0.6, vz)
+        Box box = startBox.offset(velocity.x, velocity.y + 0.6000000238418579D, velocity.z);
+        if (mc.world.isSpaceEmpty(player, box) && !mc.world.containsFluid(box)) {
+            return new Vec3d(velocity.x, 0.30000001192092896D, velocity.z);
+        }
+        return velocity;
+    }
+
     public void onMove(Event<PlayerMoveC2SPacket> event) {
         if (event.isCancelled()) return;
         PlayerMoveC2SPacket packet = event.context;
@@ -295,9 +497,29 @@ public class PlayerStateManager extends BaseModule {
                     lastKnownRealMovementSpeed = lastKnownMovementSpeed;
                     // only when tick movement packet should lastKnownClientVelocity written in
                     if (packet.changesPosition()) {
-                        lastKnownClientVelocity = lastKnownRealMovementSpeed;
+                        lastKnownClientVelocity = estimateClientVelocity(
+                                oldMove,
+                                new Vec3d(lastX, lastY, lastZ),
+                                lastKnownRealMovementSpeed,
+                                packet.isOnGround());
+                        lastClientVelocity = mc.player == null ? Vec3d.ZERO : mc.player.getVelocity();
                     }
                     onTickPacket();
+                }
+                // a tick position packet fixes the start velocity of the next tick
+                if (packet.changesPosition()) {
+                    if (PlayerMoveC2SPacketAccess.of(packet).getCause() == PlayerMoveC2SPacketAccess.Cause.SET_BACK) {
+                        // Grim: handleTeleport clears fireworks.possibleVelocities without rebuilding them
+                        clearNewGrimCandidates();
+                    } else {
+                        newGrimCandidatesCleared = false;
+                        // fireworks have not ticked yet this tick: lived > 0 here is lived > 1 at the next pre tick
+                        newGrimStartVelocity = ElytraOptimizeUtils.newGrimStartVelocity(
+                                lastKnownClientVelocity,
+                                lastPitch,
+                                lastYaw,
+                                ElytraExtra.INSTANCE == null ? 0 : ElytraExtra.INSTANCE.getAttachedFireworkCount(0));
+                    }
                 }
             }
             lastTickHasMovement = true;
@@ -340,6 +562,15 @@ public class PlayerStateManager extends BaseModule {
         fallDistance = 0.0D;
     }
 
+    /**
+     * a teleport (setback) leaves Grim without firework candidates: the start velocity of the next tick is the
+     * teleport velocity, unboosted. Called again whenever that velocity is resynced before the next tick packet.
+     */
+    private void clearNewGrimCandidates() {
+        newGrimCandidatesCleared = true;
+        newGrimStartVelocity = lastKnownClientVelocity;
+    }
+
     public void onPostPlayerPositionLook(Event<PlayerPositionLookS2CPacket> eventPositionLook) {
         if (checkNull()) return;
         if (mc.player.hasVehicle()) {
@@ -354,6 +585,8 @@ public class PlayerStateManager extends BaseModule {
                 double lastClientVY = relativesSet.contains(PositionFlag.Y) ? lastKnownClientVelocity.y : 0;
                 double lastClientVZ = relativesSet.contains(PositionFlag.Z) ? lastKnownClientVelocity.z : 0;
                 lastKnownClientVelocity = new Vec3d(lastClientVX, lastClientVY, lastClientVZ);
+                lastClientVelocity = mc.player == null ? Vec3d.ZERO : mc.player.getVelocity();
+                clearNewGrimCandidates();
             } else {
                 var relativesSet = eventPositionLook.context.relatives();
                 EntityPosition position = eventPositionLook.context.change();
@@ -368,6 +601,8 @@ public class PlayerStateManager extends BaseModule {
                         ? lastKnownClientVelocity.z + deltaMovement.z
                         : deltaMovement.z;
                 lastKnownClientVelocity = new Vec3d(lastClientVX, lastClientVY, lastClientVZ);
+                lastClientVelocity = mc.player == null ? Vec3d.ZERO : mc.player.getVelocity();
+                clearNewGrimCandidates();
             }
         } else {
             isGrimResyncPacket = true;
@@ -399,7 +634,14 @@ public class PlayerStateManager extends BaseModule {
             return;
         }
         Vec3d velocity = VPacket.getVelocity(eventVC.context);
-        PostManager.INSTANCE.addNextTransactionAction(s -> lastKnownClientVelocity = velocity);
+        PostManager.INSTANCE.addNextTransactionAction(s -> {
+            lastKnownClientVelocity = velocity;
+            lastClientVelocity = mc.player == null ? Vec3d.ZERO : mc.player.getVelocity();
+            // the setback velocity Grim synced: still no firework candidates until the next tick packet
+            if (newGrimCandidatesCleared) {
+                clearNewGrimCandidates();
+            }
+        });
     }
 
     public void onPostPlayerExplosion(Event<ExplosionS2CPacket> eventBoom) {
@@ -407,8 +649,10 @@ public class PlayerStateManager extends BaseModule {
         var exp = eventBoom.context;
         if (exp.playerKnockback().isPresent()) {
             Vec3d knockBack = exp.playerKnockback().get();
-            PostManager.INSTANCE.addNextTransactionAction(
-                    s -> lastKnownClientVelocity = lastKnownClientVelocity.add(knockBack));
+            PostManager.INSTANCE.addNextTransactionAction(s -> {
+                lastKnownClientVelocity = lastKnownClientVelocity.add(knockBack);
+                lastClientVelocity = mc.player == null ? Vec3d.ZERO : mc.player.getVelocity();
+            });
         }
     }
 

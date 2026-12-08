@@ -12,6 +12,7 @@ import me.matl114.gui.basic.ColorSampler;
 import me.matl114.gui.basic.DrawableWidget;
 import me.matl114.gui.basic.ExecutableWidget;
 import me.matl114.gui.interfaces.InputElement;
+import me.matl114.managers.input.KeyCode;
 import me.matl114.renderer.TextRenderers;
 import me.matl114.utils.ScreenUtils;
 import me.matl114.utils.config.Value;
@@ -20,7 +21,6 @@ import me.matl114.versioned.api.VDrawContext;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.EditBox;
 import net.minecraft.client.input.CursorMovement;
-import net.minecraft.client.input.KeyInput;
 import net.minecraft.text.Style;
 import net.minecraft.text.Text;
 import net.minecraft.util.Util;
@@ -380,7 +380,10 @@ public class EditBoxElement extends AbstractElement implements InputElement {
     @Override
     public boolean onKey(ExecutableWidget widget, int keyCode, int scanCode, int modifiers, boolean isPress) {
         ensureEditor(widget);
-        if (isPress && focused && editBox.handleSpecialKey(new KeyInput(keyCode, scanCode, modifiers))) return true;
+        if (isPress
+                && focused
+                && keyCode == KeyCode.getKeyCodeFromBinding(MinecraftClient.getInstance().options.inventoryKey))
+            return true;
         return super.onKey(widget, keyCode, scanCode, modifiers, isPress);
     }
 

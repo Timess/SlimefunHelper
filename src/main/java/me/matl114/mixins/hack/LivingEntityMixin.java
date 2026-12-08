@@ -8,6 +8,7 @@ import me.matl114.accessors.events.LivingEntityAccess;
 import me.matl114.hacks.MovTasks;
 import me.matl114.hacks.modules.interact.InteractExtra;
 import me.matl114.hacks.modules.move.ElytraExtra;
+import me.matl114.hacks.modules.move.FireworkExtra;
 import me.matl114.hacks.modules.move.Sprint;
 import me.matl114.hacks.modules.move.Velocity;
 import me.matl114.hacks.modules.render.HandView;
@@ -176,7 +177,7 @@ public abstract class LivingEntityMixin extends Entity implements LivingEntityAc
             if (velocity == null) {
                 velocity = original.call(instance, oldVelocity);
             }
-            velocity = ElytraExtra.INSTANCE.clampFireworkSpeedInWeb(velocity);
+            velocity = FireworkExtra.INSTANCE.clampFireworkSpeedInWeb(velocity);
             return velocity;
         }
         return original.call(instance, oldVelocity);

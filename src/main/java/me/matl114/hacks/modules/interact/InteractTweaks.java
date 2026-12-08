@@ -864,33 +864,27 @@ public class InteractTweaks extends BaseModule {
         return true;
     }
 
-    @ApiMethod
     public boolean requestUseItem(UseContextSelector hand, LookSupplier target) {
         return target != null && submitApiRequest("useitem", hand, new UseItemContext(hand, target));
     }
 
-    @ApiMethod
     public boolean requestAttackEntity(UseContextSelector hand, EntitySelector target) {
         return target != null && submitApiRequest("attack", hand, new AttackContext(hand, target));
     }
 
-    @ApiMethod
     public boolean requestAttackBlock(UseContextSelector hand, ExecutePos target) {
         return target != null && submitApiRequest("mine", hand, new MineContext(hand, target));
     }
 
-    @ApiMethod
     public boolean requestHoldUseItem(UseContextSelector hand, int releaseTicks) {
         return releaseTicks >= 0 && submitApiRequest("holduseitem", hand, new HoldUseContext(hand, releaseTicks));
     }
 
-    @ApiMethod
     public boolean requestInteractEntity(UseContextSelector hand, EntitySelector target) {
         return target != null
                 && submitApiRequest("interactentity", hand, new InteractEntityContext(hand, target::resolve));
     }
 
-    @ApiMethod
     public boolean requestUseItemOn(UseContextSelector hand, ExecutePos target) {
         if (target == null) return false;
         return submitApiRequest("useitemon", hand, new UseItemOnContext(hand, execution -> {
@@ -900,14 +894,12 @@ public class InteractTweaks extends BaseModule {
         }));
     }
 
-    @ApiMethod
     public boolean requestHoldAttackBlock(int holdTicks) {
         return holdTicks >= 0
                 && submitApiRequest(
                         "holdattackblock", UseContextSelector.fixed(Hand.MAIN_HAND), new AttackHoldContext(holdTicks));
     }
 
-    @ApiMethod
     public boolean requestRightClick(Hand hand) {
         return hand != null
                 && submitApiRequest("rightclick", UseContextSelector.fixed(hand), new RightClickContext(hand));
@@ -1412,7 +1404,11 @@ public class InteractTweaks extends BaseModule {
         }
 
         public void updateBlockBreak(BlockPos pos) {
-            breakingBlock = MineExtra.INSTANCE.tickUpdateMiningProgress(pos, false);
+            boolean broken = MineExtra.INSTANCE.tickUpdateMiningProgress(pos, false);
+            // a break is still going on (needs an abort on cancel) unless this tick finished it
+            PlayerInteractionAccess access =
+                    mc.interactionManager == null ? null : PlayerInteractionAccess.of(mc.interactionManager);
+            breakingBlock = !broken && access != null && pos.equals(access.getCurrentMiningPos());
         }
 
         public void cancelBlockBreak() {

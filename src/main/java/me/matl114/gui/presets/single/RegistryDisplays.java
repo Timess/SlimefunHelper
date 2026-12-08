@@ -9,6 +9,7 @@ import me.matl114.gui.basic.DrawableWidget;
 import me.matl114.gui.basic.RenderHandler;
 import me.matl114.gui.basic.TextAlign;
 import me.matl114.renderer.TextRenderers;
+import me.matl114.utils.ChatUtils;
 import me.matl114.utils.ItemStackUtils;
 import me.matl114.utils.RegistryUtils;
 import me.matl114.versioned.api.VDrawContext;
@@ -98,7 +99,7 @@ public class RegistryDisplays {
         } else if (val instanceof EntityType<?> entityType) {
             return Text.translatable(entityType.getTranslationKey());
         } else if (val instanceof Item itemConvertible) {
-            return itemConvertible.getName();
+            return ChatUtils.getDisplayedItem(itemConvertible);
         } else if (val instanceof Block itemStack) {
             return itemStack.getName();
         } else if (val instanceof SoundEvent soundEvent) {

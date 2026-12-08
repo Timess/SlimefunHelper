@@ -2,10 +2,8 @@ package me.matl114.hacks.utils;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
-import me.matl114.utils.ApiMethod;
 import net.minecraft.client.MinecraftClient;
 
-@ApiMethod
 public class NetworkUtils {
     private static final MinecraftClient mc = MinecraftClient.getInstance();
 

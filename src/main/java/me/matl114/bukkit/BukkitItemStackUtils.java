@@ -19,7 +19,6 @@ import net.minecraft.item.Items;
 public class BukkitItemStackUtils {
     public static ConfigurationSerializableDataType<BukkitItemStack> DATATYPE_MOCKITEMSTACK =
             new ConfigurationSerializableDataType(BukkitItemStack.class);
-    public static ItemStack STACK_FORBIDDEN = new ItemStack(Items.BARRIER, 1);
 
     public static void init() {}
 
@@ -74,7 +73,7 @@ public class BukkitItemStackUtils {
 
         } catch (Throwable e) {
             Debug.info("error in ItemConvertion");
-            return STACK_FORBIDDEN;
+            return new ItemStack(Items.BARRIER, 1);
         }
     }
 
