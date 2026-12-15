@@ -17,9 +17,10 @@ import me.matl114.hacks.ChatTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.modules.chat.InGuiChatBox;
-import me.matl114.hacks.modules.move.TravellingControl;
+import me.matl114.hacks.modules.move.TravelManager;
 import me.matl114.hacks.utils.CommonUtils;
 import me.matl114.hacks.utils.config.*;
+import me.matl114.hacks.utils.move.travel.TravelInfo;
 import me.matl114.hooks.XaeroHooks;
 import me.matl114.hooks.impl.xaeroplus.IMapDrawFeature;
 import me.matl114.hooks.impl.xaeroplus.wrapper.LineWrapper;
@@ -106,7 +107,7 @@ public class XaeroHelper extends BaseModule {
     }
 
     @Override
-    public <W> void unregisterAll() {
+    public void unregisterAll() {
         super.unregisterAll();
         toggleLoadedChunk(false);
         clearWaypoints();
@@ -420,11 +421,12 @@ public class XaeroHelper extends BaseModule {
         }
         syncWaypointAccess();
         if (travelGoalSync.get()) {
-            if (TravellingControl.travelTask == null) {
+            TravelInfo travelInfo = TravelManager.INSTANCE.getCurrentInfo();
+            if (travelInfo == null) {
                 removeWaypoint(travelPoint);
                 travelPoint = null;
             } else {
-                Vec3d target = TravellingControl.travelTask.getCurrentFlyingTarget();
+                Vec3d target = travelInfo.getCurrentFlyingTarget();
                 BlockPos pos = new BlockPos((int) target.x, (int) Math.clamp(target.y, -512, 512), (int) target.z);
                 if (travelPoint == null) {
                     travelPoint = submitWaypoint(

@@ -29,6 +29,7 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.gen.Accessor;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -37,6 +38,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityEvents extends Entity
         implements EntityAccess<LivingEntity>, LivingEntityAccess<LivingEntity> {
+
+    @Accessor("jumpingCooldown")
+    public abstract void setJumpingCooldown(int cooldown);
+
+    @Accessor("glidingTicks")
+    public abstract void setGlidingTicks(int ticks);
+
+    @Unique
+    @Override
+    public float getJumpUpwardSpeed(float strength) {
+        return getJumpVelocity(1.0f);
+    }
 
     public LivingEntityEvents(EntityType<?> type, World world) {
         super(type, world);
@@ -127,25 +140,6 @@ public abstract class LivingEntityEvents extends Entity
         }
     }
 
-    @Inject(
-            method = "tick",
-            at =
-                    @At(
-                            value = "INVOKE",
-                            target = "Lnet/minecraft/entity/LivingEntity;isFallFlying()Z",
-                            shift = At.Shift.BEFORE))
-    private void onWriteFlyingTicks(CallbackInfo ci) {
-        if (checkClientPlayer()) {
-            Event<Integer> fallFlyingEvent = new Event<>(this.glidingTicks + 1, true, true);
-            Listener.getPlayerFallFlyingTick().handleValue(fallFlyingEvent);
-            if (fallFlyingEvent.isCancelled()) {
-                this.glidingTicks -= 1;
-            } else {
-                this.glidingTicks = fallFlyingEvent.context() - 1;
-            }
-        }
-    }
-
     @Unique
     public final void updateEquipmentAttributeChange() {
         getClientLastEquipmentSnapshot();
@@ -199,6 +193,9 @@ public abstract class LivingEntityEvents extends Entity
     @Shadow
     @Final
     public static TrackedData<Byte> LIVING_FLAGS;
+
+    @Shadow
+    protected abstract float getJumpVelocity(float strength);
 
     @Unique
     @Override

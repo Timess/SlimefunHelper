@@ -22,6 +22,11 @@ import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.InteractUtils;
 import me.matl114.hacks.utils.RaycastUtils;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
+import me.matl114.hacks.utils.interact.InteractHandler;
+import me.matl114.hacks.utils.interact.TaskAction;
+import me.matl114.hacks.utils.interact.UseHandler;
+import me.matl114.hacks.utils.interact.UseOnBlockHandler;
+import me.matl114.hacks.utils.move.Rotation;
 import me.matl114.hacks.utils.player.InteractResult;
 import me.matl114.hooks.ViaFabricPlusHooks;
 import me.matl114.managers.Tasks;
@@ -87,17 +92,32 @@ public class InteractionTasks {
                 hand, EntityUtils.rotationToPitch(rot), EntityUtils.rotationToYaw(rot), realInteract, swingHand);
     }
 
+    public static ActionResult interactItem(Hand hand, float pitch, float yaw) {
+        Vec2f storePY = new Vec2f(mc.player.getPitch(), mc.player.getYaw());
+        EntityUtils.setEntityPitchSafe(mc.player, pitch);
+        PlayerStateManager.setPlayerYawSafe(mc.player, yaw);
+        var actionResult = mc.interactionManager.interactItem(mc.player, hand);
+        mc.player.setPitch(storePY.x);
+        mc.player.setYaw(storePY.y);
+        return actionResult;
+    }
+
+    /**
+     * Uses the item in {@code hand} while facing {@code rotation}. An empty component keeps the rotation last sent to
+     * the server, so {@link Rotation#EMPTY} uses the item without any rotation requirement.
+     */
+    public static ActionResult interactItem(Hand hand, Rotation rotation) {
+        PlayerStateManager state = PlayerStateManager.INSTANCE;
+        return interactItem(
+                hand, rotation.getPitch(state.lastServerSidePitch), rotation.getYaw(state.lastServerSideYaw));
+    }
+
     public static boolean interactItem(Hand hand, float pitch, float yaw, boolean realInteract, boolean swingHand) {
         if (realInteract || !ViaFabricPlusHooks.isSupportDupRot()) {
-            Vec2f storePY = new Vec2f(mc.player.getPitch(), mc.player.getYaw());
-            EntityUtils.setEntityPitchSafe(mc.player, pitch);
-            PlayerStateManager.setPlayerYawSafe(mc.player, yaw);
-            var actionResult = mc.interactionManager.interactItem(mc.player, hand);
+            var actionResult = interactItem(hand, pitch, yaw);
             if (swingHand) {
                 InteractUtils.swingHandIfSuccess(actionResult, hand);
             }
-            mc.player.setPitch(storePY.x);
-            mc.player.setYaw(storePY.y);
             return actionResult.isAccepted();
         } else {
             LegacySnapRotManager.INSTANCE.snapAt(pitch, yaw, true);
@@ -105,14 +125,19 @@ public class InteractionTasks {
         }
     }
 
-    public static void interactBlock(Hand hand, BlockHitResult result, boolean swing) {
+    public static ActionResult interactBlock(Hand hand, BlockHitResult hitResult) {
         Vec2f storePY = new Vec2f(mc.player.getPitch(), mc.player.getYaw());
         // use true fucking rotation .
         mc.player.setPitch(PlayerStateManager.INSTANCE.lastServerSidePitch);
         mc.player.setYaw(PlayerStateManager.INSTANCE.lastServerSideYaw);
-        ActionResult actionResult2 = mc.interactionManager.interactBlock(mc.player, hand, result);
+        ActionResult actionResult2 = mc.interactionManager.interactBlock(mc.player, hand, hitResult);
         mc.player.setPitch(storePY.x);
         mc.player.setYaw(storePY.y);
+        return actionResult2;
+    }
+
+    public static void interactBlock(Hand hand, BlockHitResult result, boolean swing) {
+        ActionResult actionResult2 = interactBlock(hand, result);
         if (swing) {
             InteractUtils.swingHandIfSuccess(actionResult2, hand);
             return;
@@ -166,48 +191,137 @@ public class InteractionTasks {
                 InteractExtra.INSTANCE.getBlockReachDistance());
     }
 
+    /** Returns whether {@code action} can be scheduled under {@code mode} this tick. */
+    public static boolean canHandleInteract(LegalInteractMode mode, TaskAction action) {
+        if (action instanceof TaskAction.Status) return false;
+        if (canDirectHit(action)) return true;
+        return switch (mode) {
+            case LEGACY_SLIENT_ROT, NONE -> true;
+            case DELAY_MOVEMENT, MOVEMENT_POST -> !RotationManager.INSTANCE.isOccupied();
+        };
+    }
+
+    /**
+     * Whether the last rotation sent to the server already matches {@code rotation}. Only the components that
+     * {@code rotation} carries are compared, so {@link Rotation#EMPTY} always matches.
+     */
+    public static boolean canDirectUse(Rotation rotation) {
+        PlayerStateManager state = PlayerStateManager.INSTANCE;
+        return !state.isRotationDifferent(rotation.getPitch(state.lastPitch), rotation.getYaw(state.lastYaw));
+    }
+
     public static InteractResult handlePlaceMode(
             LegalInteractMode mode, BlockHitResult result, Hand hand, boolean swingHand) {
-        boolean directlyHit = canDirectHit(result);
+        return handlePlaceMode(mode, new TaskAction.UseOnBlock(UseOnBlockHandler.DEFAULT, hand, result), swingHand);
+    }
+
+    /**
+     * Interacts with the block of {@code result} through {@code handler}. A {@link UseHandler} is aimed at the block
+     * (the same direction {@link LegalInteractMode#LEGACY_SLIENT_ROT} rotates to for a block placement).
+     */
+    public static InteractResult handlePlaceMode(
+            LegalInteractMode mode, BlockHitResult result, Hand hand, boolean swingHand, InteractHandler handler) {
+        TaskAction action =
+                switch (handler) {
+                    case UseOnBlockHandler useOnBlock -> new TaskAction.UseOnBlock(useOnBlock, hand, result);
+                    case UseHandler use -> new TaskAction.UseItem(
+                            use, hand, Rotation.from(createBlockRayCastDirection(result.getBlockPos())));
+                };
+        return handlePlaceMode(mode, action, swingHand);
+    }
+
+    /**
+     * Performs the interaction carried by {@code action} under {@code mode}, with the hand and target it carries. Only
+     * {@link #canDirectHit(TaskAction)} and the raycast ({@link #createRaycastRequest}, {@link #createRaycastRotation})
+     * differ between a block interaction and an item use.
+     */
+    public static InteractResult handlePlaceMode(LegalInteractMode mode, TaskAction action, boolean swingHand) {
+        boolean directlyHit = canDirectHit(action);
         switch (mode) {
             case DELAY_MOVEMENT -> {
                 if (!directlyHit) {
-                    if (!RotationManager.INSTANCE.request(
-                            RotationManager.ofBlock(result::getBlockPos).applyMoveFix(true))) {
+                    if (!RotationManager.INSTANCE.request(createRaycastRequest(action))) {
                         return InteractResult.ROTATION_CONFLICT;
                     }
                     RotationManager.INSTANCE.startQueuePacket();
                 }
-                InteractionTasks.interactBlock(hand, result, swingHand);
+                performInteract(action, swingHand);
                 return InteractResult.SUCCESS;
             }
             case MOVEMENT_POST -> {
                 if (!directlyHit) {
-                    if (!InteractionTasks.addPostRotationCorrectTask(result.getBlockPos(), () -> {
-                        InteractionTasks.interactBlock(hand, result, swingHand);
-                    })) {
+                    if (!RotationManager.INSTANCE.request(
+                            createRaycastRequest(action).postTickTask(() -> performInteract(action, swingHand)))) {
                         return InteractResult.ROTATION_CONFLICT;
                     }
                     return InteractResult.PENDING_SUCCESS;
                 } else {
-                    InteractionTasks.interactBlock(hand, result, swingHand);
+                    performInteract(action, swingHand);
                     return InteractResult.SUCCESS;
                 }
             }
             case LEGACY_SLIENT_ROT -> {
                 if (!directlyHit) {
-                    Vec2f rotation = EntityUtils.rotationToPitchYaw(createBlockRayCastDirection(result.getBlockPos()));
-                    LegacySnapRotManager.INSTANCE.snapAt(rotation.x, rotation.y, false);
+                    Rotation rotation = createRaycastRotation(action);
+                    PlayerStateManager state = PlayerStateManager.INSTANCE;
+                    LegacySnapRotManager.INSTANCE.snapAt(
+                            rotation.getPitch(state.lastPitch), rotation.getYaw(state.lastYaw), false);
                 }
-                InteractionTasks.interactBlock(hand, result, swingHand);
+                performInteract(action, swingHand);
                 return InteractResult.SUCCESS;
             }
             case NONE -> {
-                InteractionTasks.interactBlock(hand, result, swingHand);
+                performInteract(action, swingHand);
                 return InteractResult.SUCCESS;
             }
         }
         throw new IllegalStateException("Unhandled interaction mode: " + mode);
+    }
+
+    /**
+     * Whether {@code action} can be performed with the rotation last sent to the server. A {@link TaskAction.Status}
+     * has no target, so it never needs a rotation.
+     */
+    public static boolean canDirectHit(TaskAction action) {
+        return switch (action) {
+            case TaskAction.UseOnBlock useOnBlock -> canDirectHit(useOnBlock.hitResult());
+            case TaskAction.UseItem useItem -> canDirectUse(useItem.rotation());
+            case TaskAction.Status status -> true;
+        };
+    }
+
+    /**
+     * The rotation request that turns to {@code action}'s target, with move fix applied. A {@link TaskAction.Status}
+     * gets an empty request.
+     */
+    private static RotationManager.RotationRequestImpl<?> createRaycastRequest(TaskAction action) {
+        return switch (action) {
+            case TaskAction.UseOnBlock useOnBlock -> RotationManager.ofBlock(useOnBlock.hitResult()::getBlockPos)
+                    .applyMoveFix(true);
+            case TaskAction.UseItem useItem -> RotationManager.ofDirection(useItem.rotation())
+                    .applyMoveFix(true);
+            case TaskAction.Status status -> new RotationManager.LookDirectionRequest();
+        };
+    }
+
+    /**
+     * The rotation {@link LegalInteractMode#LEGACY_SLIENT_ROT} snaps to for {@code action}. A {@link TaskAction.Status}
+     * gets {@link Rotation#EMPTY}.
+     */
+    private static Rotation createRaycastRotation(TaskAction action) {
+        return switch (action) {
+            case TaskAction.UseOnBlock useOnBlock -> Rotation.from(
+                    createBlockRayCastDirection(useOnBlock.hitResult().getBlockPos()));
+            case TaskAction.UseItem useItem -> useItem.rotation();
+            case TaskAction.Status status -> Rotation.EMPTY;
+        };
+    }
+
+    private static void performInteract(TaskAction action, boolean swingHand) {
+        ActionResult actionResult = action.interact();
+        if (swingHand) {
+            InteractUtils.swingHandIfSuccess(actionResult, action.hand());
+        }
     }
 
     public static void finishInteractGhostHand(LegalInteractMode mode, Runnable callback) {

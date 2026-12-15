@@ -94,8 +94,9 @@ public class PlayerStateManager extends BaseModule {
     public Vec3d lastKnownRealMovementSpeed = Vec3d.ZERO;
     // will be written in Grim clientVelocity
     public Vec3d lastKnownClientVelocity = Vec3d.ZERO;
-    // the client's own velocity (mc.player.getVelocity()) whenever lastKnownClientVelocity is written
-    public Vec3d lastClientVelocity = Vec3d.ZERO;
+    // the player's state at the last tick movement packet, a new one for every packet; the knockbacks, explosions and
+    // setbacks received until the next one are recorded in it (see MovementSnapshot)
+    public MovementSnapshot lastMovementSnapshot = MovementSnapshot.empty();
     // Grim's firework-boosted start velocity for the next tick, fixed at each tick movement packet
     public Vec3d newGrimStartVelocity = Vec3d.ZERO;
     // Grim clears its firework candidates on a teleport (setback) and rebuilds them only after the next tick
@@ -138,6 +139,10 @@ public class PlayerStateManager extends BaseModule {
     public AttributeContainer lastServerAttributeContainer;
     private AttributeContainer respawnAttributeContainer;
     private boolean respawnKeepsAttributes;
+    public boolean lastVehicleLogicalSide = false;
+    private boolean lastTickHasVehicle = false;
+    private int lastStartCountingInteractTick = 0;
+    private int interactPacketCounter = 0;
     private static final int MAX_SIZE = 20;
 
     {
@@ -148,6 +153,23 @@ public class PlayerStateManager extends BaseModule {
 
     private void updateAFK() {
         lastActiveTicks = Tasks.getTick();
+    }
+
+    private void updateInteract() {
+        if (Tasks.getTick() >= lastStartCountingInteractTick + 6) {
+            lastStartCountingInteractTick = Tasks.getTick();
+            interactPacketCounter = 1;
+        } else {
+            interactPacketCounter += 1;
+        }
+    }
+
+    public int getInteractPacketCount() {
+        if (Tasks.getTick() >= lastStartCountingInteractTick + 6) {
+            return 0;
+        } else {
+            return interactPacketCounter;
+        }
     }
 
     public PlayerStateManager() {
@@ -243,7 +265,10 @@ public class PlayerStateManager extends BaseModule {
                 this::onSelectedSlot,
                 Integer.MAX_VALUE);
         registerListener(Listener.getPacketPoint().getChannel(PlayerInteractBlockC2SPacket.class), this::updateAFK);
+        registerListener(
+                Listener.getPacketPoint().getChannel(PlayerInteractBlockC2SPacket.class), this::updateInteract);
         registerListener(Listener.getPacketPoint().getChannel(PlayerInteractItemC2SPacket.class), this::updateAFK);
+        registerListener(Listener.getPacketPoint().getChannel(PlayerInteractItemC2SPacket.class), this::updateInteract);
         registerListener(
                 Listener.getPacketPoint().getChannel(PlayerInteractItemC2SPacket.class),
                 this::onUseItem,
@@ -259,6 +284,9 @@ public class PlayerStateManager extends BaseModule {
                 Integer.MAX_VALUE,
                 true);
         registerListener(Listener.getPostClickSlot(), this::detectEquipmentChanges, Integer.MAX_VALUE);
+        if (mc.player != null) {
+            onPlayerReset();
+        }
     }
 
     // onGround claimed by the last tick movement packet: the onGround this tick's travel started with
@@ -455,6 +483,7 @@ public class PlayerStateManager extends BaseModule {
     public void onMove(Event<PlayerMoveC2SPacket> event) {
         if (event.isCancelled()) return;
         PlayerMoveC2SPacket packet = event.context;
+        boolean takeSnapshot = false;
         if (PlayerMoveC2SPacketAccess.of(packet).getCause() != PlayerMoveC2SPacketAccess.Cause.LEGACY_SNAP) {
             lastRealMovementPacketTick = Tasks.getTick();
         }
@@ -493,6 +522,10 @@ public class PlayerStateManager extends BaseModule {
             if (PlayerMoveC2SPacketAccess.of(packet).getCause() != PlayerMoveC2SPacketAccess.Cause.LEGACY_SNAP) {
                 if (PlayerMoveC2SPacketAccess.of(packet).getCause() == PlayerMoveC2SPacketAccess.Cause.SET_BACK) {
                     lastKnownRealMovementSpeed = Vec3d.ZERO;
+                    // Grim: teleports override knockback and explosions; the teleport has already set the velocity
+                    if (mc.player != null) {
+                        lastMovementSnapshot.onSetback(mc.player.getVelocity());
+                    }
                 } else {
                     lastKnownRealMovementSpeed = lastKnownMovementSpeed;
                     // only when tick movement packet should lastKnownClientVelocity written in
@@ -502,8 +535,10 @@ public class PlayerStateManager extends BaseModule {
                                 new Vec3d(lastX, lastY, lastZ),
                                 lastKnownRealMovementSpeed,
                                 packet.isOnGround());
-                        lastClientVelocity = mc.player == null ? Vec3d.ZERO : mc.player.getVelocity();
                     }
+                    // only a packet carrying a position rebuilds the snapshot (legacy snaps, setbacks and simulation
+                    // triggers never reach here)
+                    takeSnapshot = packet.changesPosition();
                     onTickPacket();
                 }
                 // a tick position packet fixes the start velocity of the next tick
@@ -539,6 +574,30 @@ public class PlayerStateManager extends BaseModule {
                 updateAFK();
             }
         }
+        // after the low version input update, so the snapshot holds this tick's input
+        if (takeSnapshot && mc.player != null) {
+            lastMovementSnapshot = createMovementSnapshot(mc.player, packet.isOnGround());
+        }
+    }
+
+    private MovementSnapshot createMovementSnapshot(ClientPlayerEntity player, boolean onGround) {
+        return new MovementSnapshot(
+                player,
+                player.getVelocity(),
+                lastX,
+                lastY,
+                lastZ,
+                lastPitch,
+                lastYaw,
+                player.isSwimming(),
+                lastSprint,
+                player.isFallFlying(),
+                onGround,
+                player.horizontalCollision,
+                lastInput.clone(),
+                // fireworks have not ticked yet this tick: lived > 0 here is lived > 1 at the next pre tick
+                ElytraExtra.INSTANCE == null ? 0 : ElytraExtra.INSTANCE.getAttachedFireworkCount(0),
+                Tasks.getTick());
     }
 
     public void onUseItem(Event<PlayerInteractItemC2SPacket> event) {
@@ -560,6 +619,8 @@ public class PlayerStateManager extends BaseModule {
         lastY = playerPosition.y;
         lastZ = playerPosition.z;
         fallDistance = 0.0D;
+        lastVehicleLogicalSide = true;
+        lastTickHasVehicle = true;
     }
 
     /**
@@ -585,7 +646,6 @@ public class PlayerStateManager extends BaseModule {
                 double lastClientVY = relativesSet.contains(PositionFlag.Y) ? lastKnownClientVelocity.y : 0;
                 double lastClientVZ = relativesSet.contains(PositionFlag.Z) ? lastKnownClientVelocity.z : 0;
                 lastKnownClientVelocity = new Vec3d(lastClientVX, lastClientVY, lastClientVZ);
-                lastClientVelocity = mc.player == null ? Vec3d.ZERO : mc.player.getVelocity();
                 clearNewGrimCandidates();
             } else {
                 var relativesSet = eventPositionLook.context.relatives();
@@ -601,7 +661,6 @@ public class PlayerStateManager extends BaseModule {
                         ? lastKnownClientVelocity.z + deltaMovement.z
                         : deltaMovement.z;
                 lastKnownClientVelocity = new Vec3d(lastClientVX, lastClientVY, lastClientVZ);
-                lastClientVelocity = mc.player == null ? Vec3d.ZERO : mc.player.getVelocity();
                 clearNewGrimCandidates();
             }
         } else {
@@ -628,15 +687,18 @@ public class PlayerStateManager extends BaseModule {
         if (lastHit) {
             lastHit = false;
         }
+        Vec3d velocity = VPacket.getVelocity(eventVC.context);
+        // the client has already applied it: the next movement starts from this velocity
         if (isGrimResyncPacket) {
             isGrimResyncPacket = false;
+            lastMovementSnapshot.onVelocityResync(velocity);
         } else {
+            // knockback
+            lastMovementSnapshot.onKnockback(velocity);
             return;
         }
-        Vec3d velocity = VPacket.getVelocity(eventVC.context);
         PostManager.INSTANCE.addNextTransactionAction(s -> {
             lastKnownClientVelocity = velocity;
-            lastClientVelocity = mc.player == null ? Vec3d.ZERO : mc.player.getVelocity();
             // the setback velocity Grim synced: still no firework candidates until the next tick packet
             if (newGrimCandidatesCleared) {
                 clearNewGrimCandidates();
@@ -649,9 +711,10 @@ public class PlayerStateManager extends BaseModule {
         var exp = eventBoom.context;
         if (exp.playerKnockback().isPresent()) {
             Vec3d knockBack = exp.playerKnockback().get();
+            // the client has already added it to its velocity, the next movement starts from it
+            lastMovementSnapshot.onExplosion(knockBack);
             PostManager.INSTANCE.addNextTransactionAction(s -> {
                 lastKnownClientVelocity = lastKnownClientVelocity.add(knockBack);
-                lastClientVelocity = mc.player == null ? Vec3d.ZERO : mc.player.getVelocity();
             });
         }
     }
@@ -1061,6 +1124,7 @@ public class PlayerStateManager extends BaseModule {
         lastServerSideYaw = 0.0F;
         lastSprint = false;
         lastInput = PlayerInputUtils.EMPTY.clone();
+        lastMovementSnapshot = MovementSnapshot.empty();
         lastVelocityAffectingPos = BlockPos.ORIGIN;
         inventoryTotalSummary = null;
         inventorySummary = null;
@@ -1089,7 +1153,16 @@ public class PlayerStateManager extends BaseModule {
         } else {
             lastKnownChangePosMovementSpeed = lastKnownMovementSpeed;
         }
-        lastTickHasMovement = false;
+        if (mc.player.hasVehicle()) {
+            if (!lastTickHasVehicle) {
+                lastVehicleLogicalSide = false;
+            } else {
+                lastVehicleLogicalSide = true;
+            }
+        } else {
+            lastVehicleLogicalSide = true;
+        }
+        lastTickHasVehicle = false;
     }
 
     public void onTickPacket() {}

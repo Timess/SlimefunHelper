@@ -3,14 +3,16 @@ package me.matl114.hacks.utils.interact;
 import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Deque;
+import javax.annotation.Nullable;
 import me.matl114.hacks.InteractionTasks;
 import me.matl114.hacks.modules.inv.InvExtra;
+import me.matl114.hacks.modules.task.ServerFeature;
 import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
+import me.matl114.hacks.utils.move.Rotation;
 import me.matl114.hacks.utils.player.InteractResult;
 import me.matl114.managers.Tasks;
 import me.matl114.utils.InventoryUtils;
-import me.matl114.utils.collections.FlagEntry;
 import me.matl114.utils.collections.IndexEntry;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.item.ItemStack;
@@ -19,9 +21,9 @@ import net.minecraft.util.hit.BlockHitResult;
 
 /** Runs placement requests in order and restores item swaps at the end of each tick. */
 public final class InteractionQueue {
-    private static final TaskAction COMPLETED = new TaskAction(TaskAction.Action.SUCCESS, null);
-    private static final TaskAction WAITING = new TaskAction(TaskAction.Action.PAUSE, null);
-    private static final TaskAction ABORTED = new TaskAction(TaskAction.Action.TERMINATE, null);
+    private static final TaskAction COMPLETED = new TaskAction.Status(TaskAction.Action.SUCCESS);
+    private static final TaskAction WAITING = new TaskAction.Status(TaskAction.Action.PAUSE);
+    private static final TaskAction ABORTED = new TaskAction.Status(TaskAction.Action.TERMINATE);
 
     private final Deque<InteractRequest> requests = new ArrayDeque<>();
     private final Deque<SwapFrame> swaps = new ArrayDeque<>();
@@ -44,7 +46,7 @@ public final class InteractionQueue {
             boolean airPlace,
             LegalInteractMode interactMode,
             boolean swingHand) {
-        this(9, hand, ghostHandMode, airPlace, interactMode, swingHand);
+        this(ServerFeature.INSTANCE.interactPacketLimit.get(), hand, ghostHandMode, airPlace, interactMode, swingHand);
     }
 
     public InteractionQueue(
@@ -106,8 +108,53 @@ public final class InteractionQueue {
         return !interactMode.isLegal();
     }
 
-    public TaskAction success(BlockHitResult hit) {
-        return new TaskAction(TaskAction.Action.SUCCESS, new FlagEntry<>(false, hit));
+    /**
+     * Succeeds by using the item in this queue's hand on {@code hit}. To succeed without interacting call
+     * {@link #success()}; a {@code null} {@code hit} still does the same, kept only for compatibility.
+     */
+    public TaskAction success(@Nullable BlockHitResult hit) {
+        return success(UseOnBlockHandler.DEFAULT, hit, hand);
+    }
+
+    /** Like {@link #success(BlockHitResult)}, with {@code hand} ({@code null} means this queue's hand). */
+    public TaskAction success(@Nullable BlockHitResult hit, @Nullable Hand hand) {
+        return success(UseOnBlockHandler.DEFAULT, hit, hand);
+    }
+
+    /** Like {@link #success(BlockHitResult)}, interacting through {@code handler}. */
+    public TaskAction success(UseOnBlockHandler handler, @Nullable BlockHitResult hit) {
+        return success(handler, hit, hand);
+    }
+
+    /** Like {@link #success(BlockHitResult)}, interacting through {@code handler} with {@code hand}. */
+    public TaskAction success(UseOnBlockHandler handler, @Nullable BlockHitResult hit, @Nullable Hand hand) {
+        return hit == null ? COMPLETED : new TaskAction.UseOnBlock(handler, hand == null ? this.hand : hand, hit);
+    }
+
+    /**
+     * Succeeds by using the item in this queue's hand while facing {@code rotation} (empty components are not
+     * required, {@link Rotation#EMPTY} uses it without any rotation). To succeed without interacting call
+     * {@link #success()}; a {@code null} {@code rotation} still does the same, kept only for compatibility.
+     */
+    public TaskAction success(@Nullable Rotation rotation) {
+        return success(UseHandler.DEFAULT, rotation, hand);
+    }
+
+    /** Like {@link #success(Rotation)}, with {@code hand} ({@code null} means this queue's hand). */
+    public TaskAction success(@Nullable Rotation rotation, @Nullable Hand hand) {
+        return success(UseHandler.DEFAULT, rotation, hand);
+    }
+
+    /** Like {@link #success(Rotation)}, using the item through {@code handler}. */
+    public TaskAction success(UseHandler handler, @Nullable Rotation rotation) {
+        return success(handler, rotation, hand);
+    }
+
+    /** Like {@link #success(Rotation)}, using the item through {@code handler} with {@code hand}. */
+    public TaskAction success(UseHandler handler, @Nullable Rotation rotation, @Nullable Hand hand) {
+        return rotation == null
+                ? COMPLETED
+                : new TaskAction.UseItem(handler, hand == null ? this.hand : hand, rotation);
     }
 
     public TaskAction success() {
@@ -153,11 +200,7 @@ public final class InteractionQueue {
                 }
                 if (result.action() == TaskAction.Action.PAUSE) return;
                 if (result.action() == TaskAction.Action.SUCCESS) {
-                    BlockHitResult hit =
-                            result.hitResult() != null && result.hitResult().val() instanceof BlockHitResult blockHit
-                                    ? blockHit
-                                    : null;
-                    InteractResult result0 = hit == null ? null : place(request, item, hit);
+                    InteractResult result0 = result.handler() == null ? null : place(request, item, result);
                     if (result0 != null && !result0.isSuccess()) {
                         clear();
                         return;
@@ -240,11 +283,11 @@ public final class InteractionQueue {
         return stack != null && request.itemScore(this, stack) != null;
     }
 
-    private InteractResult place(InteractRequest request, IndexEntry<ItemStack> item, BlockHitResult hit) {
-        if (item == null || !InteractionTasks.canHandleInteract(interactMode, hit))
+    private InteractResult place(InteractRequest request, IndexEntry<ItemStack> item, TaskAction action) {
+        if (item == null || !InteractionTasks.canHandleInteract(interactMode, action))
             return InteractResult.UNREACHABLE_STATE;
         if (!selectItem(request, item)) return InteractResult.UNREACHABLE_STATE;
-        InteractResult result = InteractionTasks.handlePlaceMode(interactMode, hit, hand, swingHand);
+        InteractResult result = InteractionTasks.handlePlaceMode(interactMode, action, swingHand);
         if (!result.isSuccess()) {
             return result;
         }

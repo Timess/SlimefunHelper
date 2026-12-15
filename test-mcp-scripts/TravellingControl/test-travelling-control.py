@@ -21,7 +21,7 @@ bootstrap_kit_path(__file__)
 from mcp_client import DEFAULT_URL, McpClient  # noqa: E402
 
 MODULE = "Travel"
-TRAVEL_CLASS = "me.matl114.hacks.modules.move.TravellingControl"
+MANAGER_CLASS = "me.matl114.hacks.modules.move.TravelManager"
 SESSION = "test-travelling-control"
 ELYTRA = "minecraft:elytra"
 XP_BOTTLE = "minecraft:experience_bottle"
@@ -216,17 +216,18 @@ JSON.stringify({counts:counts, fireworks:fireworks, totems:totems, health:player
 
 
 def travel_probe() -> dict:
+    # the travel and its replenish flow live in TravelManager; a running travel has a started, unpaused task
     code = f"""
-var MC = Java.type('me.matl114.hacks.MovTasks');
-var C = Java.type('{TRAVEL_CLASS}');
-var f = MC.class.getDeclaredField('travellingControl');
-f.setAccessible(true);
-var instance = f.get(null);
-var flowField = C.class.getDeclaredField('replenishFlow');
-flowField.setAccessible(true);
+var TM = Java.type('{MANAGER_CLASS}').INSTANCE;
+function field(name) {{
+  var f = TM.getClass().getDeclaredField(name);
+  f.setAccessible(true);
+  return f.get(TM);
+}}
+var task = TM.getCurrentTask();
 JSON.stringify({{
-  flow:String(flowField.get(instance)),
-  travelTaskActive:C.travelTask != null,
+  flow:String(field('replenishFlow')),
+  travelTaskActive:TM.getCurrentInfo() != null && field('taskStarted') == true && task != null && !task.isPause(),
   fallFlying:mc.player.isFallFlying(),
   onGround:mc.player.isOnGround(),
   health:mc.player.getHealth()

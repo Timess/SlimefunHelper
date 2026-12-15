@@ -54,6 +54,12 @@ public class FireworkExtra extends BaseModule {
             .show(fireworkBoxEnabled::get)
             .build();
 
+    public final ModulePath fireworkVelocity =
+            makePath(Configs.MOV_CONFIG, "elytra").add("firework-velocity");
+
+    public final FlagRef fireworkVelocityEnable =
+            flagBuilder(fireworkVelocity.addEnable()).build();
+
     /** Rescale cap of the V3-V5 algorithms; without the firework box there is no cap. */
     public double getAutoRescaleAmount() {
         return fireworkBoxEnabled.get() ? autoRescaleAmount.get() : Double.MAX_VALUE;
@@ -136,6 +142,10 @@ public class FireworkExtra extends BaseModule {
             .defaultValue(500)
             .validator(Configs.intRange(0, 3600))
             .build();
+
+    public boolean canFireworkCancelVelocity() {
+        return fireworkVelocityEnable.get();
+    }
 
     public Vec3d clampFireworkSpeedInWeb(Vec3d oldVelocity) {
         if (fireworkBoxEnabled.get()

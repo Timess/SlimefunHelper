@@ -46,6 +46,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.EmptyBlockView;
 
 public class GrimIdiots extends BaseModule {
     public GrimIdiots() {
@@ -108,14 +109,27 @@ public class GrimIdiots extends BaseModule {
 
     private Double scoreItem(ItemStack stack) {
         if (stack.getItem() instanceof BlockItem bi) {
+            // 1. 优先黑曜石
             if (bi == Items.OBSIDIAN) {
                 return 1E8;
             }
-            return bi.getBlock() instanceof BlockWithEntity
-                    ? -333
-                    : (double) bi.getBlock().getHardness();
+            if (bi.getBlock() instanceof BlockWithEntity) {
+                return -333.0;
+            }
+            double hardness = bi.getBlock().getHardness();
+            // 2. 其次优先 default state 为完整方块的方块，再按硬度排序
+            return isDefaultFullCube(bi) ? 1E4 + hardness : hardness;
         }
         return null;
+    }
+
+    private static boolean isDefaultFullCube(BlockItem bi) {
+        try {
+            return bi.getBlock().getDefaultState().isFullCube(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
+        } catch (Throwable e) {
+            // 部分方块的形状计算依赖真实世界，空 BlockView 下可能抛异常，视为非完整方块
+            return false;
+        }
     }
 
     private void markDick() {

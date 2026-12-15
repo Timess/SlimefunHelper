@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import me.matl114.accessors.access.ClientAccess;
+import me.matl114.accessors.hacks.PlayerInteractionAccess;
 import me.matl114.hacks.InteractionTasks;
 import me.matl114.hacks.InvTasks;
 import me.matl114.hacks.ResourceTasks;
@@ -37,6 +38,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.*;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Environment(EnvType.CLIENT)
@@ -69,9 +71,6 @@ public abstract class MinecraftClientMixin implements Cloneable, ClientAccess {
 
     @Shadow
     private int itemUseCooldown;
-
-    @Shadow
-    static MinecraftClient instance;
 
     @Final
     @Shadow
@@ -138,6 +137,29 @@ public abstract class MinecraftClientMixin implements Cloneable, ClientAccess {
         return original.call(instance, pos, direction);
     }
 
+    @Inject(
+            method = "handleBlockBreaking",
+            at =
+                    @At(
+                            value = "INVOKE",
+                            target =
+                                    "Lnet/minecraft/client/network/ClientPlayerInteractionManager;updateBlockBreakingProgress(Lnet/minecraft/util/math/BlockPos;Lnet/minecraft/util/math/Direction;)Z",
+                            shift = At.Shift.BEFORE))
+    private void onPreHandleBlockBreaking(boolean breaking, CallbackInfo ci) {
+        if (MineExtra.INSTANCE.fasterVanillaBreak.get()) {
+            PlayerInteractionAccess.of(this.interactionManager)
+                    .setMiningCooldown(MineExtra.INSTANCE.getMiningPacketCooldown(1));
+        } else if (MineExtra.INSTANCE.vanillaFastBreakFix.get()) {
+            int miningCooldown =
+                    PlayerInteractionAccess.of(this.interactionManager).getMiningCooldown();
+            if (miningCooldown < MineExtra.INSTANCE.getMiningPacketCooldown(1)) {
+                PlayerInteractionAccess.of(this.interactionManager)
+                        .setMiningCooldown(MineExtra.INSTANCE.getMiningPacketCooldown(1));
+            }
+        }
+    }
+
+    @Unique
     boolean lastUse = false;
 
     @WrapOperation(

@@ -771,7 +771,7 @@ public class Attack extends BaseModule {
             return RotationManager.INSTANCE.request(RotationManager.ofEntity(() -> target, attackBeforeMovement ? 0 : 1)
                     .raycastPosition(player -> attackBeforeMovement
                             ? player.getPos()
-                            : new EntityMovementStatus<>(player).clone().move0(PlayerInputUtils.of(mc.options)).pos)
+                            : new EntityMovementStatus<>(player).simulateTravel(PlayerInputUtils.of(mc.options)).pos)
                     .applyMoveFix(true)
                     .preTickTask(this::preTick)
                     .postTickTask(this::postTick));

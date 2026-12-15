@@ -78,6 +78,9 @@ public class PacketMine extends BaseModule {
             .validator(Configs.doubleRange(0.0F, 1.0001F))
             .build();
 
+    public final FlagRef dynamicThresholdQuickMine =
+            flagBuilder(packetMine.add("dynamic-threshold-quick-mine")).build();
+
     public final FlagRef autoTool = flagBuilder(packetMine.add("auto-pickaxe")).build();
 
     public final FlagRef autoToolDoubleBreak =
@@ -268,7 +271,7 @@ public class PacketMine extends BaseModule {
                                                     PlayerStateManager.INSTANCE.lastYaw,
                                                     true));
                                     FloatingUtils.INSTANCE.setGrimFloatingTick(true);
-                                    FloatingUtils.INSTANCE.setForceOnGroundVia(true);
+                                    FloatingUtils.INSTANCE.setForceOnGroundOverride(true);
                                 }
                             }
                             Runnable callback =
@@ -294,7 +297,7 @@ public class PacketMine extends BaseModule {
                             speed *= 5;
                         }
                         MineExtra.INSTANCE.submitProgress(speed);
-                        if (speed > Math.min(0.98, mineThreshold.get())) {
+                        if (speed >= getMiningProgressThres()) {
                             currentTickCallback =
                                     InvExtra.INSTANCE.swapItemToHand(currentItemSlot.index(), false, ghostHand.get());
                         }
@@ -354,7 +357,7 @@ public class PacketMine extends BaseModule {
             return;
         } else if (event.context instanceof BlockHitResult
                 && requestedBlock != null
-                && !MineExtra.INSTANCE.isSafeCooldownThreshold()) {
+                && MineExtra.INSTANCE.getOptimMiningPacketCooldown(1) > 0) {
             event.cancel();
             delayMine = true;
         }
@@ -401,11 +404,17 @@ public class PacketMine extends BaseModule {
                 speed *= 5;
             }
             MineExtra.INSTANCE.submitProgress(speed);
-            return speed > Math.min(0.98, mineThreshold.get());
+            return speed >= getMiningProgressThres();
         } else {
             MineExtra.INSTANCE.submitProgress(0.0F);
             return false;
         }
+    }
+
+    private float getMiningProgressThres() {
+        return (dynamicThresholdQuickMine.get() && MineExtra.INSTANCE.canUseQuickMine())
+                ? (float) mineThreshold.get()
+                : 1.01F;
     }
 
     @Getter

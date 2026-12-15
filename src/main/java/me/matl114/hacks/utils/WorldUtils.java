@@ -3,7 +3,7 @@ package me.matl114.hacks.utils;
 import com.mojang.datafixers.util.Either;
 import io.netty.buffer.ByteBuf;
 import java.util.*;
-import java.util.function.BiPredicate;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import lombok.AllArgsConstructor;
@@ -11,6 +11,7 @@ import lombok.Getter;
 import me.matl114.accessors.access.PendingUpdateManagerAccess;
 import me.matl114.hacks.modules.move.PlayerStateManager;
 import me.matl114.hacks.modules.task.ServerFeature;
+import me.matl114.hacks.utils.world.BlockPredicate;
 import me.matl114.utils.collections.IndexEntry;
 import me.matl114.versioned.api.VRecord;
 import net.minecraft.block.BlockState;
@@ -38,6 +39,7 @@ import net.minecraft.world.BlockView;
 import net.minecraft.world.SpawnHelper;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.ChunkSection;
 import net.minecraft.world.waypoint.TrackedWaypoint;
 
 /** Client-world helpers for prediction, waypoints, chunk data, block breaking, and spawn checks. */
@@ -59,7 +61,6 @@ public class WorldUtils {
         PendingUpdateManagerAccess access = PendingUpdateManagerAccess.of(manager);
         int previousSequence = manager.getSequence();
         boolean previousPendingSequence = manager.hasPendingSequence();
-        Map<BlockPos, IndexEntry<BlockState>> originalPending = access.getPendingBlockStates(Integer.MIN_VALUE);
         int sequence = manager.incrementSequence().getSequence();
         Map<BlockPos, BlockState> predictedStates = new HashMap<>();
         try {
@@ -79,7 +80,8 @@ public class WorldUtils {
                 }
             } finally {
                 try {
-                    access.restorePendingUpdate(sequence, originalPending);
+                    // 临时 sequence 是新分配的最大值，撤销它的全部 pending
+                    access.restorePendingUpdate(sequence);
                 } finally {
                     access.restorePredictionSequence(previousSequence, previousPendingSequence);
                 }
@@ -104,12 +106,13 @@ public class WorldUtils {
         Map<BlockPos, BlockEntity> currentBlockEntities = captureBlockEntities(world, beforePrediction.keySet());
         Map<BlockPos, BlockState> currentStates = new HashMap<>();
         try {
+            // 回退和还原世界期间关闭预测，避免 setBlockState 产生 pending
+            access.restorePredictionSequence(currentSequence, false);
             for (var entry : beforePrediction.entrySet()) {
                 BlockPos pos = entry.getKey();
                 currentStates.put(pos, world.getBlockState(pos));
                 world.setBlockState(pos, entry.getValue().val(), UPDATE_BLOCK_NO_PHYSICS);
             }
-            access.restorePendingUpdate(sequence, beforePrediction);
             return predictSequencedAction(action);
         } finally {
             try {
@@ -118,11 +121,7 @@ public class WorldUtils {
                             world, entry.getKey(), entry.getValue(), currentBlockEntities.get(entry.getKey()));
                 }
             } finally {
-                try {
-                    access.restorePendingUpdate(sequence, beforePrediction);
-                } finally {
-                    access.restorePredictionSequence(currentSequence, currentPendingSequence);
-                }
+                access.restorePredictionSequence(currentSequence, currentPendingSequence);
             }
         }
     }
@@ -230,34 +229,44 @@ public class WorldUtils {
         return new Waypoint(either, configNbt, data);
     }
 
-    /**
-     * Scans the chunk's X/Z bounds and its vertical range through the highest non-empty section,
-     * retaining positions accepted by {@code predicate}. The returned map preserves scan order and
-     * maps each matching position to its block state.
-     */
-    public static Map<BlockPos, BlockState> scannChunk(Chunk chunk, BiPredicate<BlockPos, BlockState> predicate) {
-        ChunkPos chunkPos = chunk.getPos();
-        int minX = chunkPos.getStartX();
-        int minY = chunk.getBottomY();
-        int minZ = chunkPos.getStartZ();
-        int maxX = chunkPos.getEndX();
-        int section = chunk.getHighestNonEmptySection();
-        int maxY = section == -1
-                ? chunk.getBottomY()
-                : ChunkSectionPos.getBlockCoord(chunk.sectionIndexToCoord(section + 1));
-        int maxZ = chunkPos.getEndZ();
+    /** 扫描区块，返回 {@code predicate} 命中的位置，按扫描顺序（区段由下到上，区段内 y→z→x）排列。见 {@link #scannChunk(Chunk, BlockPredicate, BiConsumer)}。 */
+    public static Map<BlockPos, BlockState> scannChunk(Chunk chunk, BlockPredicate predicate) {
         Map<BlockPos, BlockState> stateMap = new LinkedHashMap<>();
-
-        for (int x = minX; x <= maxX; x++)
-            for (int y = minY; y <= maxY; y++)
-                for (int z = minZ; z <= maxZ; z++) {
-                    BlockPos pos = new BlockPos(x, y, z);
-                    BlockState state = chunk.getBlockState(pos);
-                    if (!predicate.test(pos, state)) continue;
-                    stateMap.put(pos, state);
-                }
-
+        scannChunk(chunk, predicate, stateMap::put);
         return stateMap;
+    }
+
+    /**
+     * 按区段扫描区块，对每个命中的位置调用 {@code callback}（区段由下到上，区段内 y→z→x）。
+     *
+     * <p>{@link BlockPredicate#isType} 用作调色板预筛：区段调色板里没有任何状态满足它时整段跳过（纯空气区段的调色板只有空气）；
+     * 全局调色板（IdListPalette）无法预筛，会照常逐格扫描。逐格时先过 isType，再调用 {@link BlockPredicate#test}。
+     *
+     * <p>传给 {@code test} 的是可变位置，只在本次调用内有效，不要保存；传给 {@code callback} 的是不可变副本。
+     */
+    public static void scannChunk(Chunk chunk, BlockPredicate predicate, BiConsumer<BlockPos, BlockState> callback) {
+        ChunkPos chunkPos = chunk.getPos();
+        int startX = chunkPos.getStartX();
+        int startZ = chunkPos.getStartZ();
+        ChunkSection[] sections = chunk.getSectionArray();
+        BlockPos.Mutable pos = new BlockPos.Mutable();
+
+        for (int i = 0; i < sections.length; i++) {
+            ChunkSection section = sections[i];
+            if (section == null || !section.hasAny(predicate::isType)) continue;
+            int baseY = ChunkSectionPos.getBlockCoord(chunk.sectionIndexToCoord(i));
+            // 按区段存储顺序（y、z、x）读取，直接读区段避免每格重新定位区段
+            for (int y = 0; y < 16; y++) {
+                for (int z = 0; z < 16; z++) {
+                    for (int x = 0; x < 16; x++) {
+                        BlockState state = section.getBlockState(x, y, z);
+                        if (!predicate.isType(state)) continue;
+                        pos.set(startX + x, baseY + y, startZ + z);
+                        if (predicate.test(pos, state)) callback.accept(pos.toImmutable(), state);
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -288,21 +297,53 @@ public class WorldUtils {
      */
     public static float getPlayerBlockBreakingSpeedWithCanMineMultiply(
             PlayerEntity player, BlockState state, ItemStack stack, boolean attributeSwap) {
-        float f = stack.getMiningSpeedMultiplier(state);
         AttributeContainer attributeContainer = attributeSwap
                 ? PlayerStateManager.INSTANCE.getOrCreatePlayerStatus(player).getAttribute()
                 : AttributeUtils.getAttributeWith(player, Map.of(EquipmentSlot.MAINHAND, stack));
+        return getPlayerBlockBreakingSpeedWithCanMineMultiply(
+                attributeContainer,
+                state,
+                stack,
+                player.isOnGround(),
+                player.isSubmergedIn(FluidTags.WATER),
+                getHasteLevel(player),
+                getMiningFatigueLevel(player));
+    }
+
+    /** 急迫（含潮涌能量）等级，没有时为 empty。 */
+    public static OptionalInt getHasteLevel(PlayerEntity player) {
+        return StatusEffectUtil.hasHaste(player)
+                ? OptionalInt.of(StatusEffectUtil.getHasteAmplifier(player))
+                : OptionalInt.empty();
+    }
+
+    /** 挖掘疲劳等级，没有时为 empty。 */
+    public static OptionalInt getMiningFatigueLevel(PlayerEntity player) {
+        var effect = player.getStatusEffect(StatusEffects.MINING_FATIGUE);
+        return effect != null ? OptionalInt.of(effect.getAmplifier()) : OptionalInt.empty();
+    }
+
+    public static float getPlayerBlockBreakingSpeedWithCanMineMultiply(
+            AttributeContainer attributeContainer,
+            BlockState state,
+            ItemStack stack,
+            boolean onGround,
+            boolean isWater,
+            OptionalInt hasteLevel,
+            OptionalInt miningFatigueLevel) {
+        float f = stack.getMiningSpeedMultiplier(state);
+
         if (f > 1.0F) {
             f += attributeContainer.getValue(EntityAttributes.MINING_EFFICIENCY);
         }
 
-        if (StatusEffectUtil.hasHaste(player)) {
-            f *= 1.0F + (float) (StatusEffectUtil.getHasteAmplifier(player) + 1) * 0.2F;
+        if (hasteLevel.isPresent()) {
+            f *= 1.0F + (float) (hasteLevel.getAsInt() + 1) * 0.2F;
         }
 
-        if (player.hasStatusEffect(StatusEffects.MINING_FATIGUE)) {
+        if (miningFatigueLevel.isPresent()) {
             float var10000;
-            switch (player.getStatusEffect(StatusEffects.MINING_FATIGUE).getAmplifier()) {
+            switch (miningFatigueLevel.getAsInt()) {
                 case 0 -> var10000 = 0.3F;
                 case 1 -> var10000 = 0.09F;
                 case 2 -> var10000 = 0.0027F;
@@ -314,11 +355,11 @@ public class WorldUtils {
         }
 
         f *= (float) attributeContainer.getValue(EntityAttributes.BLOCK_BREAK_SPEED);
-        if (player.isSubmergedIn(FluidTags.WATER)) {
+        if (isWater) {
             f *= (float) attributeContainer.getValue(EntityAttributes.SUBMERGED_MINING_SPEED);
         }
 
-        if (!player.isOnGround()) {
+        if (!onGround) {
             f /= 5.0F;
         }
         int i = canToolHarvest(state, stack) ? 30 : 100;
@@ -352,6 +393,15 @@ public class WorldUtils {
     public static float calcBlockBreakingDelta(
             BlockState state, BlockView world, BlockPos pos, float playerBreakSpeed) {
         float f = state.getHardness(world, pos);
+        if (f == -1.0F) {
+            return 0.0F;
+        } else {
+            return playerBreakSpeed / f;
+        }
+    }
+
+    public static float calcBlockBreakingDelta(BlockState state, float playerBreakSpeed) {
+        float f = state.getBlock().getHardness();
         if (f == -1.0F) {
             return 0.0F;
         } else {

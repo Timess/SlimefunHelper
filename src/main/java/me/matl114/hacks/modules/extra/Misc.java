@@ -116,6 +116,15 @@ public class Misc extends BaseModule {
             .registerHotkey(HotKeyUtils.wrapAsHandler(this::onGodModeRelease))
             .build();
 
+    public final ModulePath paddlePaddle = root.add("illegal-paddle");
+
+    public final FlagRef enablePaddle = flagBuilder(paddlePaddle.add("paddle")).build();
+
+    public final FlagRef enableJump = flagBuilder(paddlePaddle.add("jump")).build();
+
+    public final IntRef duplicate =
+            intBuilder(paddlePaddle.add("count")).defaultValue(6).build();
+
     public final ModulePath tests = root.add("tests");
     public final KeyBindRef test1 = hotkey(tests.add("test-1"), new MultiKeyBind())
             .registerHotkey(HotKeyUtils.wrapAsHandler(this::runTest1))
@@ -166,6 +175,7 @@ public class Misc extends BaseModule {
             stopFriendsWineMusic();
             friendsWineMusicAttempted = false;
         });
+        registerListener(Listener.getPreTick(), this::onPaddleTick);
     }
 
     public void onPostTick(Event<ClientPlayerEntity> event) {
@@ -1257,6 +1267,23 @@ public class Misc extends BaseModule {
     public void onTeleportConfirm(Event<TeleportConfirmC2SPacket> event) {
         if (cachedGodTp != null) {
             event.cancel();
+        }
+    }
+
+    public void onPaddleTick(Event<Void> event) {
+        if (checkNull()) return;
+        if (enablePaddle.get()) {
+            for (var i = 0; i < duplicate.get(); ++i) {
+                mc.getNetworkHandler().sendPacket(new BoatPaddleStateC2SPacket(false, false));
+            }
+        }
+
+        if (enableJump.get()) {
+            for (var i = 0; i < duplicate.get(); ++i) {
+                mc.getNetworkHandler()
+                        .sendPacket(new ClientCommandC2SPacket(
+                                mc.player, ClientCommandC2SPacket.Mode.START_RIDING_JUMP, 0));
+            }
         }
     }
 

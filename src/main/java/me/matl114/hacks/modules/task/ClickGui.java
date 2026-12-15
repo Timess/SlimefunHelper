@@ -28,6 +28,7 @@ import me.matl114.hacks.MainTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModuleGroup;
 import me.matl114.hacks.api.ModulePath;
+import me.matl114.hacks.api.WrapperConfigRef;
 import me.matl114.hacks.modules.HackModules;
 import me.matl114.hacks.modules.combat.TargetSelector;
 import me.matl114.hacks.utils.HotKeyUtils;
@@ -611,7 +612,7 @@ public class ClickGui extends BaseModule {
     public HeaderListWidget createConfigScreen(
             Text title,
             Supplier<List<Text>> titleTooltips,
-            List<BaseModule.WrapperConfigRef<?>> configs,
+            List<WrapperConfigRef<?>> configs,
             WidgetUtils.ConfigScreenLayout layout,
             ElementFactory factory) {
         int width = layout.totalWidth();
@@ -637,7 +638,7 @@ public class ClickGui extends BaseModule {
     }
 
     private static SubScreenWidget createKeyValueWidget(
-            BaseModule.WrapperConfigRef<?> wrapper, WidgetUtils.ConfigScreenLayout layout, ElementFactory factory) {
+            WrapperConfigRef<?> wrapper, WidgetUtils.ConfigScreenLayout layout, ElementFactory factory) {
         return WidgetUtils.createKeyValueWidget(wrapper.ref(), wrapper.keyName(), layout, factory);
     }
 

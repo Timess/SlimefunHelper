@@ -20,6 +20,11 @@ public class PlayerInputManager extends BaseModule implements LegalMovementManag
     public PlayerInputManager() {
         super("PlayerInputManager");
         INSTANCE = this;
+    }
+
+    @Override
+    public void registerAll() {
+        super.registerAll();
         MovementManager.registerMovementPipeline(this);
     }
 

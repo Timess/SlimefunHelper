@@ -523,7 +523,7 @@ public class InvExtra extends BaseModule {
         }
     }
 
-    private Runnable swapInventoryHotBar(int hand) {
+    public Runnable swapInventoryHotBar(int hand) {
         if (hand < 0 || hand >= 9) return null;
         int selected = InventoryUtils.getSelectedSlot();
         if (selected == hand) {

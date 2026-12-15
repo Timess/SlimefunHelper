@@ -76,9 +76,6 @@ public abstract class ClientPlayerInteractionManagerMixin implements PlayerInter
     private int blockBreakingCooldown;
 
     @Shadow
-    private float blockBreakingSoundCooldown;
-
-    @Shadow
     private BlockPos currentBreakingPos;
 
     /**
@@ -163,7 +160,7 @@ public abstract class ClientPlayerInteractionManagerMixin implements PlayerInter
     @Override
     @Unique
     public int getCurrentMiningTicks() {
-        return Tasks.getTick() - MineExtra.INSTANCE.lastStartMineBreakingProgressResetTick;
+        return MineExtra.INSTANCE.getMiningTime();
     }
 
     @Override
@@ -426,7 +423,7 @@ public abstract class ClientPlayerInteractionManagerMixin implements PlayerInter
                 blockState, ServerFeature.INSTANCE.attributeSwap.get(), useGhostHand);
         // Without a ghost hand the tool is the held item, so the swap below is a no-op whatever the mode.
         GhostHandMode preferred = useGhostHand.orElse(MineExtra.INSTANCE.ghostHandPreferredMode.get());
-        int extraTicks = MineExtra.INSTANCE.quickMine.get() ? MineExtra.INSTANCE.breakSpeedExtraTicks.get() : 0;
+        int extraTicks = MineExtra.INSTANCE.canUseQuickMine() ? MineExtra.INSTANCE.breakSpeedExtraTicks.get() : 0;
         float naturalProgress = predictCurrentMiningProgressWithTool(tool.val(), extraTicks);
         if (mineExtra.shouldExecuteFastBreak(naturalProgress)) {
             this.currentBreakingProgress = naturalProgress;
@@ -501,7 +498,7 @@ public abstract class ClientPlayerInteractionManagerMixin implements PlayerInter
         boolean attackStarted = original.call(instance, pos, direction);
         if (attackStarted
                 && isCurrentlyBreaking(pos)
-                && MineExtra.INSTANCE.quickMine.get()
+                && MineExtra.INSTANCE.canUseQuickMine()
                 && breakIfComplete(pos, client.world.getBlockState(pos), direction)) {
             return true;
         }
@@ -565,7 +562,7 @@ public abstract class ClientPlayerInteractionManagerMixin implements PlayerInter
     @Unique
     @Override
     public boolean sendFailBreakCurrentPos(@Nullable Direction direction) {
-        if (!MineExtra.INSTANCE.doubleBreak.get() || !isFailBreakEmpty()) {
+        if (!MineExtra.INSTANCE.canUseDoubleBreak() || !isFailBreakEmpty()) {
             return false;
         }
         ClientPlayerEntity playerEntity = this.client.player;
@@ -587,7 +584,7 @@ public abstract class ClientPlayerInteractionManagerMixin implements PlayerInter
             direction = Direction.getFacing(shouldFacing).getOpposite();
         }
         MineExtra mineExtra = MineExtra.INSTANCE;
-        int extraTicks = mineExtra.quickMine.get() ? mineExtra.breakSpeedExtraTicks.get() : 0;
+        int extraTicks = mineExtra.canUseQuickMine() ? mineExtra.breakSpeedExtraTicks.get() : 0;
         float progress = speed * (getCurrentMiningTicks() + extraTicks);
         if (mineExtra.shouldExecuteFastBreak(progress)) {
             this.currentBreakingProgress = progress;
@@ -597,7 +594,7 @@ public abstract class ClientPlayerInteractionManagerMixin implements PlayerInter
             applyPostStopState(!mineExtra.optimizeOneBlock.get());
             return true;
         }
-        int startBreakTick = mineExtra.lastStartMineBreakingProgressResetTick;
+        int startBreakTick = mineExtra.getMiningStartTick();
         if (!commitFailBreak(currentBreakingPos, startBreakTick)) {
             return false;
         }
@@ -705,20 +702,8 @@ public abstract class ClientPlayerInteractionManagerMixin implements PlayerInter
         }
     }
 
-    @Unique
-    private int lastBreakCooldown = 0;
-
     @Inject(method = "tick", at = @At("RETURN"))
-    public void onTick(CallbackInfo ci) {
-        // tick cooldown when not pressing
-        if (MineExtra.INSTANCE.fasterVanillaBreak.get()) {
-            if (lastBreakCooldown != blockBreakingCooldown) {
-                lastBreakCooldown = blockBreakingCooldown;
-            } else if (blockBreakingCooldown > 0) {
-                blockBreakingCooldown--;
-                lastBreakCooldown = blockBreakingCooldown;
-            }
-        }
+    public void onTickPost(CallbackInfo ci) {
         if (!isFailBreakEmpty() && shouldClearFailBreakBecauseInvalidState()) {
             clearActiveFailBreak();
         }
