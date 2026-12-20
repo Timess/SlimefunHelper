@@ -211,6 +211,10 @@ public class MineExtra extends BaseModule {
             .defaultValue(true)
             .build();
 
+    public final FlagRef doubleBreakVanillaConsiderCooldown = flagBuilder(
+                    doubleBreakMine.add("vanilla-behavior-consider-cooldown"))
+            .build();
+
     public final FlagRef ghostHandFailBreak =
             flagBuilder(doubleBreakMine.add("ghost-hand")).build();
 
@@ -239,6 +243,14 @@ public class MineExtra extends BaseModule {
 
     public final FlagRef noSwing =
             flagBuilder(vanillaBreak.add("no-swing-for-vanilla-break")).build();
+
+    public final ModulePath rotations = fastbreak.add("rotation-fix");
+
+    public final FlagRef rotationFix = flagBuilder(rotations.addEnable()).build();
+
+    public final EnumRef<LegalMiningMode> rotationMode = builder(rotations.add("rotation-mode"), LegalMiningMode.class)
+            .defaultValue(LegalMiningMode.NONE)
+            .build();
 
     public final ModulePath badPackets = fastbreak.add("packet-fix");
 
@@ -540,6 +552,13 @@ public class MineExtra extends BaseModule {
             return;
         }
         PlayerActionC2SPacket.Action action = packetEvent.context().getAction();
+        switch (action) {
+            case START_DESTROY_BLOCK, STOP_DESTROY_BLOCK -> {
+                if (rotationFix.get()) {
+                    handleMineMode(packetEvent.context.getPos(), rotationMode.get());
+                }
+            }
+        }
         for (Controller controller : mineControllers.values()) {
             switch (action) {
                 case START_DESTROY_BLOCK -> controller.onStartMinePost(packetEvent);
@@ -548,6 +567,11 @@ public class MineExtra extends BaseModule {
                 default -> {
                     return;
                 }
+            }
+        }
+        switch (action) {
+            case START_DESTROY_BLOCK -> {
+                consumeStartBreakGhostHand(packetEvent.context());
             }
         }
         // set after all controllers, so they still see whether an earlier packet was sent this tick
@@ -573,9 +597,7 @@ public class MineExtra extends BaseModule {
     }
 
     /** 与模式无关的 START 处理，只由当前模式的控制器调用一次。 */
-    private void onActiveStartMine(Event<PlayerActionC2SPacket> packetEvent) {
-        PlayerActionC2SPacket packet = packetEvent.context();
-        // ghost hand callback of instant break
+    private void consumeStartBreakGhostHand(PlayerActionC2SPacket packet) {
         if (instaBreakGhostHand != null
                 && ghostHandMine.get()
                 && mc.player != null
@@ -588,6 +610,11 @@ public class MineExtra extends BaseModule {
             }
             instaBreakGhostHand = null;
         }
+    }
+
+    private void onActiveStartMine(Event<PlayerActionC2SPacket> packetEvent) {
+        PlayerActionC2SPacket packet = packetEvent.context();
+        // ghost hand callback of instant break
         if (isCurrentMiningPos(packet.getPos())) {
             if (mc.player != null && mc.world != null) {
                 BlockState state = getObservedState(packet);
@@ -1167,10 +1194,6 @@ public class MineExtra extends BaseModule {
 
     public void onPresetLoad(Event<EventContainer<ModulePreset>> presetEvent) {
         ModulePreset preset = presetEvent.context.getValue();
-        if (preset.isGhostHandPreset()) {
-            ghostHandFailBreakMode.set(preset.getGhostHandMode(ghostHandFailBreakMode.get()));
-            ghostHandPreferredMode.set(preset.getGhostHandMode(ghostHandPreferredMode.get()));
-        }
         if (preset.isSwingMinePreset()) {
             if (preset.getSwingMine(false)) {
                 swingFix.set(true);
@@ -1586,7 +1609,6 @@ public class MineExtra extends BaseModule {
                 simulatedTarget = new Target(packet.getPos().toImmutable(), lastState);
                 lastBreakNewTick = Tasks.getTick();
             }
-
             super.onStartMinePost(event);
             if (isMode() && module.bypassSpeedMine.get() && damage < 1 && !isTargetInvalid()) {
                 PacketManager.schedulePostScheduleCallback(event.context, this::sendDeceiveIfPresent);
@@ -1862,10 +1884,20 @@ public class MineExtra extends BaseModule {
             }
 
             void onBlockUpdate(BlockUpdate update) {
-                if (update.world() != world || targets.size() >= MAX_TARGETS) return;
+                if (update.world() != world || isFull()) return;
                 if (scannedChunks.contains(new ChunkPos(update.pos())) && isEasyBreakState(update.newState())) {
-                    targets.add(update.pos().toImmutable());
+                    tryAddTarget(update.pos().toImmutable());
                 }
+            }
+
+            private boolean isFull() {
+                return targets.size() >= MAX_TARGETS;
+            }
+
+            /** {@link #targets} 唯一的添加入口：已满 {@link #MAX_TARGETS} 时拒绝，保证任何路径都不会突破上限。 */
+            private boolean tryAddTarget(BlockPos pos) {
+                if (isFull()) return false;
+                return targets.add(pos);
             }
 
             private boolean isValidTarget(BlockPos pos) {
@@ -1921,9 +1953,9 @@ public class MineExtra extends BaseModule {
                     if (WorldUtils.isChunkLoaded(chunk.x, chunk.z)) scannedChunks.add(chunk);
                 }
                 for (BlockPos pos : found) {
-                    if (targets.size() >= MAX_TARGETS) break;
+                    if (isFull()) break;
                     // 扫描期间方块可能已经变了
-                    if (isValidTarget(pos)) targets.add(pos);
+                    if (isValidTarget(pos)) tryAddTarget(pos);
                 }
             }
 

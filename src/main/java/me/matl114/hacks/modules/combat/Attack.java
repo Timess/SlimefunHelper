@@ -1321,11 +1321,8 @@ public class Attack extends BaseModule {
     }
 
     public void onModulePreset(Event<EventContainer<ModulePreset>> event) {
-        if (event.context().getValue().isGhostHandPreset())
-            ghostHand.set(event.context.getValue().getGhostHandMode(ghostHand.get()));
         if (event.context().getValue().isOptionPreset()) return;
         ModulePreset preset = event.context().getValue();
-        legalTargetingMode.set(LegalTargetingMode.getFromPreset(preset));
         switch (preset) {
             case HACKING, VANILLA -> {
                 if (tpRange.get().getValue() < 0) {

@@ -298,6 +298,9 @@ public class MainTasks {
     private static BuiltInCommand builtInCommand;
 
     @Getter
+    private static ConfigPreset configPreset;
+
+    @Getter
     private static ClickGui clickGui;
 
     @Getter
@@ -345,6 +348,7 @@ public class MainTasks {
     private static void initModule(ModuleManager m) {
         moduleSettings = new ModuleSettings().register(m);
         builtInCommand = new BuiltInCommand().register(m);
+        configPreset = new ConfigPreset().register(m);
         clickGui = new ClickGui().register(m);
         hotkey = new HotkeyList().register(m);
         textFont = new TextFont().register(m);

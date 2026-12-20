@@ -263,7 +263,6 @@ public class AutoPlate extends BaseModule {
         if (preset.isAirplacePreset()) airplace.set(preset.getAirplace(airplace.get()));
         if (preset.isSwingPlacePreset()) swingHand.set(preset.getSwingPlace(swingHand.get()));
         if (!preset.isOptionPreset()) {
-            mode.set(LegalInteractMode.getFromPreset(preset));
             airplace.set(!preset.hasAC());
         }
     }

@@ -84,21 +84,6 @@ public class BlockRotate extends BaseModule {
     public void onPresetLoad(Event<EventContainer<ModulePreset>> event) {
         ModulePreset preset = event.context.getValue();
         if (preset.isAirplacePreset()) enableAirPlace.set(preset.getAirplace(enableAirPlace.get()));
-        if (preset.isOptionPreset()) return;
-        switch (preset) {
-            case AC_GRIM_LEGACY -> {
-                look1.set(LegalInteractMode.LEGACY_SLIENT_ROT);
-                look2.set(LegalInteractMode.LEGACY_SLIENT_ROT);
-            }
-            case AC_GRIM, AC_MATRIX -> {
-                look1.set(LegalInteractMode.DELAY_MOVEMENT);
-                look2.set(LegalInteractMode.DELAY_MOVEMENT);
-            }
-            default -> {
-                look1.set(LegalInteractMode.NONE);
-                look2.set(LegalInteractMode.NONE);
-            }
-        }
     }
 
     public InteractResult handleYawDeceivePlace(

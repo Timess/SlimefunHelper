@@ -501,6 +501,5 @@ public class MineBot extends BaseModule {
         ModulePreset preset = event.context.getValue();
         if (preset.isSwingMinePreset()) swing.set(preset.getSwingMine(swing.get()));
         if (preset.isMultitaskPreset()) eatingAbort.set(preset.getEatingAbort(eatingAbort.get()));
-        if (preset.isGhostHandPreset()) ghostHand.set(preset.getGhostHandMode(ghostHand.get()));
     }
 }

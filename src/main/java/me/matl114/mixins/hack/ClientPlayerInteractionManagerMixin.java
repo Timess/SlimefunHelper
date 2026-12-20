@@ -322,22 +322,22 @@ public abstract class ClientPlayerInteractionManagerMixin implements PlayerInter
         if (useGhostHand.isPresent()) {
             var bestTool = MineExtra.INSTANCE.getGhostHandMiningTool(
                     instance, ServerFeature.INSTANCE.attributeSwap.get(), useGhostHand);
-            if (MineExtra.INSTANCE.ghostHandSwapWhenStart.get()
-                    || WorldUtils.calcBlockBreakingDelta(
+            boolean instantBreak = WorldUtils.calcBlockBreakingDelta(
+                            instance,
+                            client.world,
+                            pos,
+                            WorldUtils.getPlayerBlockBreakingSpeedWithCanMineMultiply(
+                                    client.player,
                                     instance,
-                                    client.world,
-                                    pos,
-                                    WorldUtils.getPlayerBlockBreakingSpeedWithCanMineMultiply(
-                                            client.player,
-                                            instance,
-                                            bestTool.val(),
-                                            ServerFeature.INSTANCE.attributeSwap.get()))
-                            > 1.01) {
+                                    bestTool.val(),
+                                    ServerFeature.INSTANCE.attributeSwap.get()))
+                    >= 1.0;
+            if (MineExtra.INSTANCE.ghostHandSwapWhenStart.get() || instantBreak) {
                 GhostHandMode preferred = useGhostHand.get();
                 GhostHandMode modeSelect = preferred.getPreferredMode(bestTool.index());
                 MineExtra.INSTANCE.instaBreakGhostHand =
                         Pair.of(InvExtra.INSTANCE.swapItemToHand(bestTool.index(), false, modeSelect), pos);
-                return true;
+                return instantBreak;
             }
         }
         return false;
@@ -534,7 +534,13 @@ public abstract class ClientPlayerInteractionManagerMixin implements PlayerInter
             } else {
                 float predictedProgress = getCurrentMiningProgress(null);
                 if (mineExtra.shouldTryDoubleBreak(predictedProgress) && mineExtra.doubleBreakVanilla.get()) {
-                    sendFailBreakCurrentPos(direction);
+                    if (sendFailBreakCurrentPos(direction)) {
+                        if (mineExtra.doubleBreakVanillaConsiderCooldown.get()
+                                && MineExtra.INSTANCE.getOptimMiningPacketCooldown(1) > 0) {
+                            this.blockBreakingCooldown = MineExtra.INSTANCE.getOptimMiningPacketCooldown(1);
+                            cir.setReturnValue(true);
+                        }
+                    }
                 }
             }
         }
@@ -553,6 +559,9 @@ public abstract class ClientPlayerInteractionManagerMixin implements PlayerInter
             // we make optimizeOneBlockMine delay its destroy packet to changing the currentPosition in method
             // sameBlockOptimize
             if (sendFailBreakCurrentPos(null)) {
+                if (MineExtra.INSTANCE.doubleBreakVanillaConsiderCooldown.get()) {
+                    this.blockBreakingCooldown = MineExtra.INSTANCE.getOptimMiningPacketCooldown(1);
+                }
                 return;
             }
         }
@@ -604,28 +613,34 @@ public abstract class ClientPlayerInteractionManagerMixin implements PlayerInter
         return true;
     }
 
-    @WrapOperation(
+    @Inject(
             method = "attackBlock",
             at =
                     @At(
-                            value = "INVOKE",
-                            target =
-                                    "Lnet/minecraft/client/network/ClientPlayNetworkHandler;sendPacket(Lnet/minecraft/network/packet/Packet;)V"))
-    private void onDoubleBreak2(
-            ClientPlayNetworkHandler instance,
-            Packet packet,
-            Operation<Void> original,
-            @Local(argsOnly = true) Direction direction) {
+                            value = "FIELD",
+                            target = "Lnet/minecraft/client/network/ClientPlayerInteractionManager;breakingBlock:Z",
+                            shift = At.Shift.BEFORE,
+                            ordinal = 1),
+            cancellable = true)
+    private void onDoubleBreak2(BlockPos pos, Direction direction, CallbackInfoReturnable<Boolean> cir) {
         // conflict with optimizeOneBlock
 
-        if (!MineExtra.INSTANCE.optimizeOneBlock.get() && MineExtra.INSTANCE.doubleBreakVanilla.get()) {
+        if (breakingBlock
+                && !MineExtra.INSTANCE.optimizeOneBlock.get()
+                && MineExtra.INSTANCE.doubleBreakVanilla.get()) {
             // we make optimizeOneBlockMine delay its destroy packet to check onDoubleBreakAbort() and  changing the
             // currentPosition in method sameBlockOptimize
             if (sendFailBreakCurrentPos(direction)) {
-                return;
+                breakingBlock = false;
+                if (MineExtra.INSTANCE.doubleBreakVanillaConsiderCooldown.get()) {
+                    this.blockBreakingCooldown = MineExtra.INSTANCE.getOptimMiningPacketCooldown(1);
+                    if (this.blockBreakingCooldown > 0) {
+                        cir.setReturnValue(false);
+                        return;
+                    }
+                }
             }
         }
-        original.call(instance, packet);
     }
 
     @Shadow
