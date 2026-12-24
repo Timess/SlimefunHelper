@@ -2,16 +2,15 @@ package me.matl114.hacks.modules.interact;
 
 import java.util.*;
 import java.util.List;
-import me.matl114.events.Event;
 import me.matl114.events.Listener;
-import me.matl114.events.impl.EventContainer;
 import me.matl114.hacks.InteractionTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
-import me.matl114.hacks.api.ModulePreset;
 import me.matl114.hacks.modules.inv.InvExtra;
 import me.matl114.hacks.modules.task.DisablerManager;
 import me.matl114.hacks.utils.InteractUtils;
+import me.matl114.hacks.utils.config.AnimationOption;
+import me.matl114.hacks.utils.config.PlaceOption;
 import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
 import me.matl114.managers.Configs;
@@ -19,6 +18,7 @@ import me.matl114.managers.config.EnumRef;
 import me.matl114.managers.config.FlagRef;
 import me.matl114.managers.config.IntRef;
 import me.matl114.managers.config.KeyBindRef;
+import me.matl114.managers.config.NBTRef;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.CollisionUtil;
 import me.matl114.utils.InventoryUtils;
@@ -59,7 +59,9 @@ public class Scaffold extends BaseModule {
             .defaultValue(LegalInteractMode.LEGACY_SLIENT_ROT)
             .build();
 
-    public final FlagRef airplace = flagBuilder(scaffold.add("air-place")).build();
+    public final NBTRef<PlaceOption> placeOption = builder(scaffold.add("air-place"), PlaceOption.class)
+            .defaultValue(new PlaceOption(false, false))
+            .build();
 
     public final IntRef delay = intBuilder(scaffold.add("delay"))
             .defaultValue(1)
@@ -89,15 +91,14 @@ public class Scaffold extends BaseModule {
             .defaultValue(GhostHandMode.INV_SWAP)
             .build();
 
-    public final FlagRef swingHand = builder(scaffold.add("swing-hand"), Boolean.class)
-            .defaultValue(true)
+    public final NBTRef<AnimationOption> swingHand = builder(scaffold.add("swing-hand"), AnimationOption.class)
+            .defaultValue(AnimationOption.place(true))
             .build();
 
     @Override
     public void registerAll() {
         super.registerAll();
         registerListener(Listener.getPreHandleInputEvents(), this::onPreInput);
-        registerListener(Listener.getCustomListener().getChannel(ModulePreset.class), this::onPresetReload);
     }
 
     private int delayTick;
@@ -114,7 +115,10 @@ public class Scaffold extends BaseModule {
         }
         try {
             return InteractionTasks.handlePlaceMode(
-                            legalMode.get(), result, offhandOk ? Hand.OFF_HAND : Hand.MAIN_HAND, swingHand.get())
+                            legalMode.get(),
+                            result,
+                            offhandOk ? Hand.OFF_HAND : Hand.MAIN_HAND,
+                            swingHand.get().swingHand())
                     .isFinished();
         } finally {
             InteractionTasks.finishInteractGhostHand(legalMode.get(), callback);
@@ -154,7 +158,7 @@ public class Scaffold extends BaseModule {
         if (mc.player.isOnGround()) {
             lastOnGroundY = mc.player.getBlockY();
         }
-        if (!enable.get()) {
+        if (!enable.get() || !checkInteract()) {
             delayTick = 0;
             return;
         }
@@ -231,7 +235,7 @@ public class Scaffold extends BaseModule {
         BlockPos start = target.toImmutable();
         queue.add(start);
         visited.add(start);
-        boolean positionPlaceCheck = legalMode.get().isLegal();
+        boolean positionPlaceCheck = !placeOption.get().positionPlace();
         while (!queue.isEmpty()) {
             BlockPos current = queue.remove();
             FlagEntry<BlockHitResult> hitResult = getPlacementResult(playerPos, current);
@@ -268,12 +272,7 @@ public class Scaffold extends BaseModule {
         if (!isPlaceableTarget(target)) {
             return null;
         }
-        return InteractionTasks.getPlaceSupportingResult(
-                playerPos,
-                target,
-                mc.player.getFacing(),
-                airplace.get(),
-                !legalMode.get().isLegal());
+        return InteractionTasks.getPlaceSupportingResult(playerPos, target, mc.player.getFacing(), placeOption.get());
     }
 
     private boolean isPlaceableTarget(BlockPos pos) {
@@ -288,14 +287,5 @@ public class Scaffold extends BaseModule {
         int offsetZ = pos.getZ() - target.getZ();
         int range = expandInteractRange.get() + 1;
         return Math.abs(offsetX) + Math.abs(offsetZ) <= range && offsetY <= 0 && offsetY >= -expandYDepth.get();
-    }
-
-    public void onPresetReload(Event<EventContainer<ModulePreset>> event) {
-        ModulePreset preset = event.context.getValue();
-        if (preset.isAirplacePreset()) airplace.set(preset.getAirplace(airplace.get()));
-        if (preset.isSwingPlacePreset()) swingHand.set(preset.getSwingPlace(swingHand.get()));
-        if (!preset.isOptionPreset()) {
-            airplace.set(!preset.hasAC());
-        }
     }
 }

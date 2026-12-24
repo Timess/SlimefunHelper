@@ -157,14 +157,16 @@ public class MineBlockTask implements Task {
         if (!QueueMine.INSTANCE.isEmpty()) return;
         LegalMiningMode mode =
                 QueueMine.INSTANCE == null ? LegalMiningMode.NONE : QueueMine.INSTANCE.legalMiningMode.get();
-        if (!MineExtra.INSTANCE.handleMineMode(pos, mode)) return;
+        if (!MineExtra.INSTANCE.canHandleMineMode(pos, mode)) return;
         Optional<GhostHandMode> ghostHand = prepareMining(pos);
         if (ghostHand == null) return;
         if (++ticks >= retryTicks(pos)) {
             ticks = 0;
             PlayerInteractionAccess.of(mc.interactionManager).resetCurrentMiningPos();
         }
+        // 提前检查，挖掘成功之后再发送转头
         if (MineExtra.INSTANCE.tickUpdateMiningProgress(pos, true, ghostHand)) {
+            MineExtra.INSTANCE.handleMineMode(pos, mode);
             startAckWait();
         }
     }

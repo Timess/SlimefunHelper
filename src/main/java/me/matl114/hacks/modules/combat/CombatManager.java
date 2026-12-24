@@ -219,6 +219,7 @@ public class CombatManager extends BaseModule {
 
     // return whether wait attack
     public boolean attackCrystal(Entity entity) {
+        if (!checkAttack()) return false;
         InteractResult result = Attack.INSTANCE.attackEntity(entity);
         if (result.isFinished()) {
             pendingCrystalRemovals.put(entity, Tasks.getTick());

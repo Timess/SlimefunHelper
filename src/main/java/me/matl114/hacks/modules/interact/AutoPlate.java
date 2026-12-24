@@ -7,22 +7,23 @@ import java.util.stream.IntStream;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.RenderListener;
-import me.matl114.events.impl.EventContainer;
 import me.matl114.events.impl.Render3D;
 import me.matl114.hacks.InteractionTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
-import me.matl114.hacks.api.ModulePreset;
 import me.matl114.hacks.modules.inv.InvExtra;
 import me.matl114.hacks.modules.task.DisablerManager;
 import me.matl114.hacks.utils.InteractUtils;
 import me.matl114.hacks.utils.RenderUtils;
 import me.matl114.hacks.utils.WorldUtils;
+import me.matl114.hacks.utils.config.AnimationOption;
+import me.matl114.hacks.utils.config.PlaceOption;
 import me.matl114.hacks.utils.config.WrapColor;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
 import me.matl114.hacks.utils.render.RenderCollectors;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.*;
+import me.matl114.managers.config.NBTRef;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.*;
 import me.matl114.utils.collections.FlagEntry;
@@ -59,7 +60,9 @@ public class AutoPlate extends BaseModule {
             .defaultValue(LegalInteractMode.NONE)
             .build();
 
-    public final FlagRef airplace = flagBuilder(autoPlate.add("air-place")).build();
+    public final NBTRef<PlaceOption> placeOption = builder(autoPlate.add("air-place"), PlaceOption.class)
+            .defaultValue(new PlaceOption(false, false))
+            .build();
 
     public final IntRef delay = intBuilder(autoPlate.add("delay"))
             .defaultValue(5)
@@ -97,8 +100,8 @@ public class AutoPlate extends BaseModule {
     public final FlagRef returnBlock =
             flagBuilder(autoPlate.add("ghost-hand-swap-back")).build();
 
-    public final FlagRef swingHand = builder(autoPlate.add("swing-hand"), Boolean.class)
-            .defaultValue(true)
+    public final NBTRef<AnimationOption> swingHand = builder(autoPlate.add("swing-hand"), AnimationOption.class)
+            .defaultValue(AnimationOption.place(true))
             .build();
 
     public final FlagRef render = flagBuilder(autoPlate.add("render")).build();
@@ -111,7 +114,6 @@ public class AutoPlate extends BaseModule {
         super.registerAll();
         registerListener(Listener.getPreHandleInputEvents(), this::onInput);
         registerListener(RenderListener.getRender3DEvent(), this::onRender3D);
-        registerListener(Listener.getCustomListener().getChannel(ModulePreset.class), this::onPresetReload);
     }
 
     final List<BlockPos> placeList = new ArrayList<>();
@@ -128,7 +130,7 @@ public class AutoPlate extends BaseModule {
                 playerBox.minY - expandRange.get(),
                 playerBox.minZ,
                 playerBox.maxX,
-                playerBox.maxY,
+                playerBox.minY + 0.1,
                 playerBox.maxZ);
         List<BlockPos> collisions = CollisionUtil.getIntersectingBlockPositions(mc.world, checkBox, false);
         if (collisions.isEmpty()) {
@@ -159,7 +161,7 @@ public class AutoPlate extends BaseModule {
     int timer;
 
     public void onInput() {
-        if (checkNull()) return;
+        if (!checkInteract()) return;
         if (enable.get()) {
             if (++timer >= delay.get()) {
                 timer = 0;
@@ -216,8 +218,8 @@ public class AutoPlate extends BaseModule {
                 }
             }
             if (supplyBlock == -1) break;
-            FlagEntry<BlockHitResult> blockHitResult = InteractionTasks.createSpecificStateHitResult(
-                    bp, state, airplace.get(), !mode.get().isLegal());
+            FlagEntry<BlockHitResult> blockHitResult =
+                    InteractionTasks.createSpecificStateHitResult(bp, state, placeOption.get());
             if (InteractUtils.canInteractAndPlace(mc.player, blockHitResult)
                     && InteractExtra.INSTANCE.isWithinInteractRange(
                             mc.player.getPos(), blockHitResult.val().getBlockPos())
@@ -228,10 +230,17 @@ public class AutoPlate extends BaseModule {
                 boolean completed = useBlockRotate.get()
                         ? BlockRotate.INSTANCE
                                 .handleYawDeceivePlace(
-                                        mode.get(), blockHitResult.val(), Hand.MAIN_HAND, state, swingHand.get())
+                                        mode.get(),
+                                        blockHitResult.val(),
+                                        Hand.MAIN_HAND,
+                                        state,
+                                        swingHand.get().swingHand())
                                 .isFinished()
                         : InteractionTasks.handlePlaceMode(
-                                        mode.get(), blockHitResult.val(), Hand.MAIN_HAND, swingHand.get())
+                                        mode.get(),
+                                        blockHitResult.val(),
+                                        Hand.MAIN_HAND,
+                                        swingHand.get().swingHand())
                                 .isFinished();
                 if (completed) {
                     mc.world.setBlockState(bp, state, WorldUtils.UPDATE_BLOCK_NO_PHYSICS);
@@ -255,15 +264,6 @@ public class AutoPlate extends BaseModule {
             } finally {
                 RenderUtils.stopDrawVirtual(eventVDraw.context.stack());
             }
-        }
-    }
-
-    public void onPresetReload(Event<EventContainer<ModulePreset>> event) {
-        ModulePreset preset = event.context.getValue();
-        if (preset.isAirplacePreset()) airplace.set(preset.getAirplace(airplace.get()));
-        if (preset.isSwingPlacePreset()) swingHand.set(preset.getSwingPlace(swingHand.get()));
-        if (!preset.isOptionPreset()) {
-            airplace.set(!preset.hasAC());
         }
     }
 }

@@ -78,7 +78,7 @@ public class SpearSwap extends BaseModule {
     }
 
     public void onPreInputEvent() {
-        if (checkNull() || mc.interactionManager == null || !enable.get()) {
+        if (!checkAttack() || !enable.get()) {
             clearTask();
             return;
         }

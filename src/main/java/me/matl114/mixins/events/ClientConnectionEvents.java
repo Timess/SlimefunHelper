@@ -10,9 +10,9 @@ import io.netty.channel.*;
 import io.netty.handler.codec.DecoderException;
 import javax.annotation.Nullable;
 import me.matl114.accessors.events.ClientConnectionAccess;
-import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.PacketManager;
+import me.matl114.events.impl.ConnectionEstablish;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.MinecraftClient;
@@ -138,6 +138,24 @@ public abstract class ClientConnectionEvents extends SimpleChannelInboundHandler
             }
         }
     }
+
+    @WrapMethod(method = "channelRead0(Lio/netty/channel/ChannelHandlerContext;Lnet/minecraft/network/packet/Packet;)V")
+    private void onChannelRead0QueuePacket(
+            ChannelHandlerContext channelHandlerContext, Packet<?> packet, Operation<Void> original) {
+        // do not handle serverbound packet
+        if (packet == null) {
+            original.call(channelHandlerContext, null);
+            return;
+        }
+        if (this.side == NetworkSide.SERVERBOUND) {
+            original.call(channelHandlerContext, packet);
+        } else {
+            PacketManager.handleQueueInPacket(
+                    packet, (packet2) -> original.call(channelHandlerContext, packet2), (ClientConnection)
+                            (Object) this);
+        }
+    }
+
     // some sb mod inject at this point, we fix it by order = -999
     @Inject(
             method = "channelRead0(Lio/netty/channel/ChannelHandlerContext;Lnet/minecraft/network/packet/Packet;)V",
@@ -157,10 +175,6 @@ public abstract class ClientConnectionEvents extends SimpleChannelInboundHandler
         if (this.side == NetworkSide.SERVERBOUND) {
             return;
         }
-        if (PacketManager.handleQueueInPacket(packet, (ClientConnection) (Object) this)) {
-            ci.cancel();
-            return;
-        }
         Packet<?> packetToRecv = Listener.acceptS2CPacket((ClientConnection) (Object) this, packet);
         if (packetToRecv != packet) {
             if (packetToRecv == null) {
@@ -171,21 +185,19 @@ public abstract class ClientConnectionEvents extends SimpleChannelInboundHandler
         }
     }
 
-    @Inject(
-            method =
-                    "connect(Ljava/lang/String;ILnet/minecraft/network/state/NetworkState;Lnet/minecraft/network/state/NetworkState;Lnet/minecraft/network/listener/ClientPacketListener;Lnet/minecraft/network/packet/c2s/handshake/ConnectionIntent;)V",
-            at = @At("RETURN"))
+    @Inject(method = "method_52900", at = @At("RETURN"))
     private <S extends ServerPacketListener, C extends ClientPacketListener> void onConnect(
+            NetworkState networkState,
+            ClientPacketListener clientPacketListener,
             String address,
             int port,
-            NetworkState<S> outboundState,
-            NetworkState<C> inboundState,
-            C prePlayStateListener,
-            ConnectionIntent intent,
+            ConnectionIntent connectionIntent,
+            NetworkState networkState2,
+            ClientConnection connection,
             CallbackInfo ci) {
         Listener.getConnectionEstablish()
-                .handleValue(new Event<>(
-                        (ClientConnection) (Object) this, false, false, inboundState.side(), prePlayStateListener));
+                .broadcast(new ConnectionEstablish(
+                        (ClientConnection) (Object) this, address, port, connectionIntent, clientPacketListener));
     }
 
     @Inject(

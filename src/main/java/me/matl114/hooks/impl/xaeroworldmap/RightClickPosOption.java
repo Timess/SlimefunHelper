@@ -1,5 +1,6 @@
 package me.matl114.hooks.impl.xaeroworldmap;
 
+import me.matl114.hooks.interfaces.xaeroworldmap.MapClickContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.util.math.BlockPos;

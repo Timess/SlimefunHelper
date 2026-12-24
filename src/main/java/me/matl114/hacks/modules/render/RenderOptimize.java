@@ -35,7 +35,6 @@ import net.minecraft.entity.EntityType;
 import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.decoration.ArmorStandEntity;
 import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.particle.ParticleType;
 import net.minecraft.registry.Registries;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.*;
@@ -102,11 +101,6 @@ public class RenderOptimize extends BaseModule {
                     renderOptimize.add("optimize-culling-block-entity-types"), EntrySet.<BlockEntityType<?>>parameter())
             .defaultValue(new EntrySet<>(
                     new Regex("^((.*sign)|barrel|skull|(.*chest)|enchanting_table)$"), Registries.BLOCK_ENTITY_TYPE))
-            .build();
-
-    public final NBTRef<EntrySet<ParticleType<?>>> cullingTypes3 = builder(
-                    renderOptimize.add("optimize-culling-block-entity-types"), EntrySet.<ParticleType<?>>parameter())
-            .defaultValue(new EntrySet<>(new Regex("^(.*)$"), Registries.PARTICLE_TYPE))
             .build();
 
     public final DoubleRef cullingRadius = builder(renderOptimize.add("optimize-culling-radius"), DoubleRef.TYPE)

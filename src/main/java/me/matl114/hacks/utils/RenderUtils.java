@@ -261,10 +261,7 @@ public class RenderUtils {
      */
     public static Vector2d translate3DTo2D(
             Matrix4f cameraMatrix, Matrix4f projectionMatrix, Vec3d camera, Vec3d pos, boolean checkInScreen) {
-        Vector4f vec =
-                new Vector4f((float) (pos.x - camera.x), (float) (pos.y - camera.y), (float) (pos.z - camera.z), 1.0f);
-        vec.mul(cameraMatrix);
-        vec.mul(projectionMatrix);
+        Vector4f vec = projectToClipSpace(cameraMatrix, projectionMatrix, camera, pos);
         if (checkInScreen && vec.w <= 0) {
             return null; // 在屏幕后面
         }
@@ -288,6 +285,15 @@ public class RenderUtils {
         if (Double.isInfinite(guiX) || Double.isInfinite(guiY)) return null;
 
         return new Vector2d(guiX, guiY);
+    }
+
+    public static Vector4f projectToClipSpace(
+            Matrix4f cameraMatrix, Matrix4f projectionMatrix, Vec3d camera, Vec3d pos) {
+        Vector4f clipPos =
+                new Vector4f((float) (pos.x - camera.x), (float) (pos.y - camera.y), (float) (pos.z - camera.z), 1.0f);
+        clipPos.mul(cameraMatrix);
+        clipPos.mul(projectionMatrix);
+        return clipPos;
     }
 
     /** Creates a projector that checks points are in front of the camera; its camera position is captured at creation. */

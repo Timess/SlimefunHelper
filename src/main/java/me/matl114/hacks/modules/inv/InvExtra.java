@@ -347,11 +347,158 @@ public class InvExtra extends BaseModule {
             return swapInventoryIndexToHand(40);
         }
         return switch (mode) {
-            case INV_SWAP, INV_CLICK -> swapInventoryIndexToHand(hand);
+            case INV_SWAP -> swapInventoryIndexToHand(hand);
+            case INV_CLICK -> clickInventoryIndexToHand(hand);
             case HOT_BAR_ONLY -> swapInventoryHotBar(hand);
             case MIXED -> hand >= 0 && hand < 9 ? swapInventoryHotBar(hand) : swapInventoryIndexToHand(hand);
             case HOT_BAR_CACHED -> swapItemToHotbarCache(hand);
         };
+    }
+
+    /** Whether {@link #swapSlotToHand} accepts this slot of the current server screen. */
+    public boolean canSwapSlotToHand(Slot slot, boolean offhand, GhostHandMode mode) {
+        return mc.player != null && mode.isSlotAcceptable(slot, offhand) && slot.canTakeItems(mc.player);
+    }
+
+    /**
+     * Swaps the item of a slot into the hand, following the ghost hand mode. {@code slotIndex} is a slot index of the
+     * current server screen handler, not a player inventory index. A player inventory slot goes through
+     * {@link #swapItemToHand(int, boolean, GhostHandMode)}. A slot of another container of the screen is handled the way
+     * each mode handles a player inventory item outside the hotbar: swapped with the selected hotbar slot (INV_SWAP,
+     * MIXED), swapped by cursor clicks (INV_CLICK), or moved into a hotbar cache slot that is then selected
+     * (HOT_BAR_CACHED); HOT_BAR_ONLY never
+     * takes one, see {@link GhostHandMode#isSlotAcceptable}. Returns the restore callback, or {@code null} when the
+     * slot cannot be swapped.
+     */
+    public Runnable swapSlotToHand(int slotIndex, boolean offhand, GhostHandMode mode) {
+        if (mc.player == null) return null;
+        ScreenHandler handler = InventoryManager.INSTANCE.getCurrentServerScreenHandler(mc.player);
+        if (slotIndex < 0 || slotIndex >= handler.slots.size()) return null;
+        Slot slot = handler.slots.get(slotIndex);
+        if (!canSwapSlotToHand(slot, offhand, mode)) return null;
+        if (slot.inventory instanceof PlayerInventory) {
+            return swapItemToHand(slot.getIndex(), offhand, mode);
+        }
+        if (offhand) {
+            return swapContainerSlot(handler, slotIndex, PlayerInventory.OFF_HAND_SLOT);
+        }
+        return switch (mode) {
+            case INV_SWAP, MIXED -> swapContainerSlot(handler, slotIndex, InventoryUtils.getSelectedSlot());
+            case INV_CLICK -> clickContainerSlotToHand(handler, slotIndex);
+            case HOT_BAR_ONLY -> null;
+            case HOT_BAR_CACHED -> swapContainerSlotToHotbarCache(handler, slotIndex);
+        };
+    }
+
+    /**
+     * INV_CLICK: moves a player inventory item into the main hand with cursor clicks, as a player would with the mouse.
+     * Falls back to {@link #swapInventoryIndexToHand} when the clicks cannot swap (see {@link #clickSwapSlots}) or a
+     * slot is not in the open screen (the offhand outside the player's own screen).
+     */
+    private Runnable clickInventoryIndexToHand(int itemIndex) {
+        int selected = InventoryUtils.getSelectedSlot();
+        if (itemIndex == selected) return Runnables.doNothing();
+        PlayerInventory inventory = mc.player.getInventory();
+        ScreenHandler handler = InventoryManager.INSTANCE.getCurrentServerScreenHandler(mc.player);
+        OptionalInt from = handler.getSlotIndex(inventory, itemIndex);
+        OptionalInt to = handler.getSlotIndex(inventory, selected);
+        if (from.isEmpty() || to.isEmpty() || !clickSwapSlots(handler, from.getAsInt(), to.getAsInt())) {
+            return swapInventoryIndexToHand(itemIndex);
+        }
+        return wrapInvTask(() -> {
+            ScreenHandler current = InventoryManager.INSTANCE.getCurrentServerScreenHandler(mc.player);
+            OptionalInt from2 = current.getSlotIndex(inventory, itemIndex);
+            OptionalInt to2 = current.getSlotIndex(inventory, selected);
+            if (from2.isEmpty() || to2.isEmpty()) return;
+            if (!clickSwapSlots(current, from2.getAsInt(), to2.getAsInt())) {
+                mc.interactionManager.clickSlot(
+                        current.syncId, from2.getAsInt(), selected, SlotActionType.SWAP, mc.player);
+            }
+        });
+    }
+
+    /** INV_CLICK for a slot of another container of the screen; falls back to {@link #swapContainerSlot}. */
+    private Runnable clickContainerSlotToHand(ScreenHandler handler, int slotIndex) {
+        int selected = InventoryUtils.getSelectedSlot();
+        ItemStack held = mc.player.getInventory().getStack(selected);
+        if (!held.isEmpty() && !handler.slots.get(slotIndex).canInsert(held)) return null;
+        OptionalInt to = handler.getSlotIndex(mc.player.getInventory(), selected);
+        if (to.isEmpty() || !clickSwapSlots(handler, slotIndex, to.getAsInt())) {
+            return swapContainerSlot(handler, slotIndex, selected);
+        }
+        int syncId = handler.syncId;
+        int toSlot = to.getAsInt();
+        return wrapInvTask(() -> {
+            // the slot only exists while the same screen is open
+            ScreenHandler current = InventoryManager.INSTANCE.getCurrentServerScreenHandler(mc.player);
+            if (current == null || current.syncId != syncId || slotIndex >= current.slots.size()) return;
+            if (!clickSwapSlots(current, slotIndex, toSlot)) {
+                mc.interactionManager.clickSlot(syncId, slotIndex, selected, SlotActionType.SWAP, mc.player);
+            }
+        });
+    }
+
+    /**
+     * Swaps two slots of the screen with cursor clicks: pick up the first, click the second (which swaps them on the
+     * cursor), put the cursor back into the first. Clicks only when the cursor is empty, the two stacks would not merge
+     * and neither is a bundle; returns whether it clicked.
+     */
+    private boolean clickSwapSlots(ScreenHandler handler, int from, int to) {
+        if (from == to) return true;
+        if (!handler.getCursorStack().isEmpty()) return false;
+        ItemStack first = handler.slots.get(from).getStack();
+        ItemStack second = handler.slots.get(to).getStack();
+        if (first.isEmpty() && second.isEmpty()) return true;
+        if (!first.isEmpty() && !second.isEmpty() && ItemStack.areItemsAndComponentsEqual(first, second)) return false;
+        // a click with or onto a bundle puts the item into the bundle instead of swapping
+        if (first.contains(DataComponentTypes.BUNDLE_CONTENTS) || second.contains(DataComponentTypes.BUNDLE_CONTENTS)) {
+            return false;
+        }
+        MovTasks.getMovExtra().sendPacketsForInventoryAction();
+        int syncId = handler.syncId;
+        if (!first.isEmpty()) {
+            mc.interactionManager.clickSlot(syncId, from, 0, SlotActionType.PICKUP, mc.player);
+        }
+        mc.interactionManager.clickSlot(syncId, to, 0, SlotActionType.PICKUP, mc.player);
+        if (!second.isEmpty()) {
+            mc.interactionManager.clickSlot(syncId, from, 0, SlotActionType.PICKUP, mc.player);
+        }
+        return true;
+    }
+
+    /** {@link #swapItemToHotbarCache} for a slot of another container of the screen. */
+    private Runnable swapContainerSlotToHotbarCache(ScreenHandler handler, int slotIndex) {
+        int selected = InventoryUtils.getSelectedSlot();
+        // use inv for tools
+        if (isToolsForHotbar(handler.slots.get(slotIndex).getStack())) {
+            return swapContainerSlot(handler, slotIndex, selected);
+        }
+        int hotbarSlot = findHotbarCacheSlot();
+        if (hotbarSlot < 0 || hotbarSlot >= 9) {
+            return swapContainerSlot(handler, slotIndex, selected);
+        }
+        // the item stays in the cache slot, as in swapItemToHotbarCache: only the selection is restored
+        if (swapContainerSlot(handler, slotIndex, hotbarSlot) == null) return null;
+        return swapInventoryHotBar(hotbarSlot);
+    }
+
+    /**
+     * Swaps a slot of another container of the screen with a hotbar slot (0-8) or the offhand (40), and returns the
+     * swap back. {@code null} when the slot would refuse the item it receives.
+     */
+    private Runnable swapContainerSlot(ScreenHandler handler, int slotIndex, int button) {
+        ItemStack incoming = mc.player.getInventory().getStack(button);
+        if (!incoming.isEmpty() && !handler.slots.get(slotIndex).canInsert(incoming)) return null;
+        int syncId = handler.syncId;
+        MovTasks.getMovExtra().sendPacketsForInventoryAction();
+        mc.interactionManager.clickSlot(syncId, slotIndex, button, SlotActionType.SWAP, mc.player);
+        return wrapInvTask(() -> {
+            // the slot only exists while the same screen is open
+            ScreenHandler current = InventoryManager.INSTANCE.getCurrentServerScreenHandler(mc.player);
+            if (current != null && current.syncId == syncId && slotIndex < current.slots.size()) {
+                mc.interactionManager.clickSlot(syncId, slotIndex, button, SlotActionType.SWAP, mc.player);
+            }
+        });
     }
 
     public Runnable swapItemToHotbarCache(int inventoryIndex) {

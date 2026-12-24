@@ -2,6 +2,8 @@ package me.matl114.hacks.utils.enums;
 
 import me.matl114.managers.config.ConfigEnum;
 import me.matl114.utils.InventoryUtils;
+import net.minecraft.entity.player.PlayerInventory;
+import net.minecraft.screen.slot.Slot;
 
 public enum GhostHandMode implements ConfigEnum {
     INV_SWAP(InventoryUtils.getPlayerInvSize()),
@@ -29,6 +31,18 @@ public enum GhostHandMode implements ConfigEnum {
 
     public boolean isAcceptable(int index) {
         return index == 40 || index < searchSize;
+    }
+
+    /**
+     * Whether the item in a screen slot may be swapped into the hand. In {@link #HOT_BAR_ONLY} the main hand only
+     * takes the player's hotbar (or offhand); other modes, and the offhand, take any slot of the open screen. A slot of
+     * another container must also accept the item back, or the restore swap could not return it (an output slot).
+     */
+    public boolean isSlotAcceptable(Slot slot, boolean offHand) {
+        if (slot.inventory instanceof PlayerInventory) {
+            return offHand || isAcceptable(slot.getIndex());
+        }
+        return (offHand || this != HOT_BAR_ONLY) && slot.canInsert(slot.getStack());
     }
 
     public GhostHandMode getPreferredMode(int index) {

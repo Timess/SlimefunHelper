@@ -18,6 +18,12 @@ import me.matl114.events.Listener;
 import me.matl114.events.RenderListener;
 import me.matl114.events.impl.Render3D;
 import me.matl114.events.impl.UseItemOnBlock;
+import me.matl114.gui.basic.AbstractElement;
+import me.matl114.gui.basic.ColorSampler;
+import me.matl114.gui.basic.DrawableWidget;
+import me.matl114.gui.basic.ExecutableWidget;
+import me.matl114.gui.elements.PlateElement;
+import me.matl114.gui.elements.SlotElement;
 import me.matl114.hacks.InvTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
@@ -27,13 +33,16 @@ import me.matl114.hacks.utils.HotKeyUtils;
 import me.matl114.hacks.utils.RenderUtils;
 import me.matl114.hacks.utils.WorldUtils;
 import me.matl114.hacks.utils.config.Regex;
+import me.matl114.hacks.utils.config.WrapColor;
 import me.matl114.hacks.utils.gui.InventorySelectScreen;
 import me.matl114.hacks.utils.render.RenderCollectors;
 import me.matl114.hacks.utils.render.RenderElements;
 import me.matl114.hacks.utils.survival.StorageManager;
 import me.matl114.hacks.utils.world.BlockStorage;
 import me.matl114.managers.Configs;
+import me.matl114.managers.config.DoubleRef;
 import me.matl114.managers.config.FlagRef;
+import me.matl114.managers.config.IntRef;
 import me.matl114.managers.config.KeyBindRef;
 import me.matl114.managers.config.NBTRef;
 import me.matl114.managers.input.KeyCode;
@@ -45,6 +54,8 @@ import me.matl114.utils.inventory.ImmutableListInventory;
 import me.matl114.utils.render.RenderCollector;
 import me.matl114.utils.world.BlockLocation;
 import me.matl114.utils.world.ContainerPosition;
+import me.matl114.versioned.api.VDrawContext;
+import me.matl114.versioned.api.VDrawContext3d;
 import me.matl114.versioned.api.VRender;
 import net.minecraft.block.*;
 import net.minecraft.block.entity.ShulkerBoxBlockEntity;
@@ -54,6 +65,7 @@ import net.minecraft.client.gui.screen.ingame.CreativeInventoryScreen;
 import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.client.world.ClientWorld;
+import net.minecraft.entity.decoration.DisplayEntity;
 import net.minecraft.inventory.Inventory;
 import net.minecraft.inventory.SimpleInventory;
 import net.minecraft.item.BlockItem;
@@ -65,6 +77,8 @@ import net.minecraft.registry.RegistryWrapper;
 import net.minecraft.text.Text;
 import net.minecraft.text.TextCodecs;
 import net.minecraft.util.Formatting;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
@@ -95,6 +109,23 @@ public class ChestHistory extends BaseModule {
 
     public final FlagRef enableTitle =
             flagBuilder(invCache.add("show-title")).defaultValue(false).build();
+
+    public final FlagRef pointReview = flagBuilder(invCache.add("point-review")).build();
+
+    public final DoubleRef pointReviewDistance = doubleBuilder(invCache.add("point-review-distance"))
+            .defaultValue(6.0D)
+            .validator(Configs.doubleRange(0.0D, 64.0D))
+            .show(pointReview::get)
+            .build();
+
+    public final NBTRef<WrapColor> pointReviewColor = builder(invCache.add("point-review-color"), WrapColor.class)
+            .defaultValue(WrapColor.WHITE)
+            .build();
+
+    public final IntRef pointReviewAlpha = builder(invCache.add("point-review-alpha"), IntRef.TYPE)
+            .defaultValue(128)
+            .validator(Configs.intRange(0, 255))
+            .build();
 
     public final FlagRef enablePersistent =
             flagBuilder(invCache.add("enable-persistent-storage")).build();
@@ -413,6 +444,14 @@ public class ChestHistory extends BaseModule {
 
     private static final int POSITION_FLAG = VRender.createTextPositionFlag(0, 1);
     private final RenderCollector<RenderElements.Text> titleCollector = RenderCollectors.createTextCollector();
+    private static final int POINT_REVIEW_COLUMNS = 9;
+    private static final int POINT_REVIEW_SLOT_SIZE = 18;
+    private static final int POINT_REVIEW_BORDER_SIZE = 5;
+    // a panel with 4 rows is exactly one block high
+    private static final float POINT_REVIEW_WORLD_SCALE =
+            1.0F / (4 * POINT_REVIEW_SLOT_SIZE + POINT_REVIEW_BORDER_SIZE * 2);
+    private static final double POINT_REVIEW_TOP_OFFSET = 1.0D;
+    private static final double POINT_REVIEW_FACE_OFFSET = 0.501D;
 
     private void updateTitleCollector() {
         titleCollector.clear();
@@ -440,14 +479,147 @@ public class ChestHistory extends BaseModule {
     }
 
     public void onRender(Event<Render3D> event) {
-        if (!enableTitle.get()) return;
+        if (!enableTitle.get() && !pointReview.get()) return;
         var stack = event.context().stack();
         RenderUtils.startDrawVirtual(stack);
         try {
-            titleCollector.render3D(stack, event.context().partialTicks());
+            if (enableTitle.get()) {
+                titleCollector.render3D(stack, event.context().partialTicks());
+            }
+            if (pointReview.get()) {
+                renderPointReview(event);
+            }
         } finally {
             RenderUtils.stopDrawVirtual(stack);
         }
+    }
+
+    private void renderPointReview(Event<Render3D> event) {
+        PointReviewTarget target = getPointReviewTarget(event.context().partialTicks());
+        if (target == null) return;
+
+        ContainerPosition containerPosition = target.containerPosition();
+        Inventory inventory = target.inventory();
+        int rows = getPointReviewRows(inventory);
+        if (rows == 0) return;
+        int width = POINT_REVIEW_COLUMNS * POINT_REVIEW_SLOT_SIZE + POINT_REVIEW_BORDER_SIZE * 2;
+        int height = rows * POINT_REVIEW_SLOT_SIZE + POINT_REVIEW_BORDER_SIZE * 2;
+
+        Vec3d containerCenter = containerPosition.getCenterPosition();
+        Direction facing = getPointReviewFacing(containerPosition, event.context.partialTicks());
+        // the top edge is fixed, panels with more rows only grow downwards
+        Vec3d panelTop = new Vec3d(
+                        containerCenter.x, containerPosition.y() + POINT_REVIEW_TOP_OFFSET, containerCenter.z)
+                .add(
+                        facing.getOffsetX() * POINT_REVIEW_FACE_OFFSET,
+                        0.0D,
+                        facing.getOffsetZ() * POINT_REVIEW_FACE_OFFSET);
+        Vec3d cameraPos = RenderUtils.getCameraPos();
+        Vec3d panelCenter = panelTop.add(0.0D, -height * POINT_REVIEW_WORLD_SCALE / 2.0D, 0.0D)
+                .subtract(cameraPos);
+        var matrices = event.context().stack();
+        matrices.push();
+        try {
+            matrices.translate(panelCenter.x, panelCenter.y, panelCenter.z);
+            float yaw = directionToYaw(facing);
+            matrices.multiply(RenderUtils.getBillboardRotation(DisplayEntity.BillboardMode.FIXED, 0.0F, yaw));
+            matrices.scale(POINT_REVIEW_WORLD_SCALE, -POINT_REVIEW_WORLD_SCALE, POINT_REVIEW_WORLD_SCALE);
+
+            VDrawContext3d drawContext3d = VDrawContext3d.createDrawContext(matrices);
+            VDrawContext drawContext = VDrawContext.of(drawContext3d.cast());
+            renderPointReviewInventory(drawContext, inventory, rows, width, height);
+            drawContext.tryDraw();
+            drawContext3d.render();
+        } finally {
+            matrices.pop();
+        }
+    }
+
+    // trailing empty rows are cut, empty rows between items are kept so that the slots stay in place
+    private int getPointReviewRows(Inventory inventory) {
+        for (int index = inventory.size() - 1; index >= 0; index--) {
+            if (!inventory.getStack(index).isEmpty()) {
+                return index / POINT_REVIEW_COLUMNS + 1;
+            }
+        }
+        return 0;
+    }
+
+    private Direction getPointReviewFacing(ContainerPosition containerPosition, float partialTicks) {
+        if (containerPosition.isDouble()) {
+            BlockPos chestPos = containerPosition.getFirst().getPos();
+            BlockState chestState = mc.world.getBlockState(chestPos);
+            if (chestState.getBlock() instanceof ChestBlock) {
+                return chestState.get(ChestBlock.FACING);
+            }
+        }
+
+        Vec3d containerCenter = containerPosition.getCenterPosition();
+        Vec3d playerPos = mc.player.getLerpedPos(partialTicks);
+        double dx = playerPos.x - containerCenter.x;
+        double dz = playerPos.z - containerCenter.z;
+        if (Math.abs(dx) + Math.abs(dz) < 1.0E-4D) {
+            return mc.player.getHorizontalFacing();
+        }
+
+        return Math.abs(dx) > Math.abs(dz)
+                ? (dx > 0.0D ? Direction.EAST : Direction.WEST)
+                : (dz > 0.0D ? Direction.SOUTH : Direction.NORTH);
+    }
+
+    private float directionToYaw(Direction direction) {
+        return (float) Math.toDegrees(Math.atan2(-direction.getOffsetX(), direction.getOffsetZ()));
+    }
+
+    private PointReviewTarget getPointReviewTarget(float partialTicks) {
+        if (checkNull() || mc.getCameraEntity() == null) return null;
+
+        HitResult hitResult = mc.getCameraEntity().raycast(pointReviewDistance.get(), partialTicks, false);
+        if (!(hitResult instanceof BlockHitResult blockHit) || hitResult.getType() == HitResult.Type.MISS) return null;
+
+        ContainerPosition containerPosition = ContainerPosition.ofSingle(mc.world, blockHit.getBlockPos());
+        Entry entry = getEntry(containerPosition);
+        if (entry == null) {
+            containerPosition = findDoubleChest(containerPosition);
+            if (containerPosition == null) return null;
+            entry = getEntry(containerPosition);
+        }
+        if (entry == null || entry.getInventory() == null) return null;
+        return new PointReviewTarget(containerPosition, entry.getInventory());
+    }
+
+    private record PointReviewTarget(ContainerPosition containerPosition, Inventory inventory) {}
+
+    private void renderPointReviewInventory(
+            VDrawContext context, Inventory inventory, int rows, int width, int height) {
+        int left = -width / 2;
+        int top = -height / 2;
+        ColorSampler sampler = ColorSampler.of(pointReviewColor.get().withAlpha(pointReviewAlpha.get()));
+        context.getMatrices().pushMatrix();
+        context.pushLayer(300);
+        try {
+            renderPointReviewElement(context, new PlateElement(false, sampler), width, height, left, top);
+            for (int index = 0; index < rows * POINT_REVIEW_COLUMNS; index++) {
+                ItemStack stack = index < inventory.size() ? inventory.getStack(index) : ItemStack.EMPTY;
+                SlotElement slot = new SlotElement(stack, sampler).setShowItemTooltips(false);
+                renderPointReviewElement(
+                        context,
+                        slot,
+                        POINT_REVIEW_SLOT_SIZE,
+                        POINT_REVIEW_SLOT_SIZE,
+                        left + POINT_REVIEW_BORDER_SIZE + index % POINT_REVIEW_COLUMNS * POINT_REVIEW_SLOT_SIZE,
+                        top + POINT_REVIEW_BORDER_SIZE + index / POINT_REVIEW_COLUMNS * POINT_REVIEW_SLOT_SIZE);
+            }
+        } finally {
+            context.popLayer();
+            context.getMatrices().popMatrix();
+        }
+    }
+
+    private void renderPointReviewElement(
+            VDrawContext context, AbstractElement element, int width, int height, int x, int y) {
+        DrawableWidget widget = new ExecutableWidget(x, y, width, height).setElementHandler(element);
+        widget.render0(context, 0, 0, 0, true);
     }
 
     public void onLoad(Event<ServerStorage.Meta> metaLoad) {

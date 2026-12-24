@@ -92,7 +92,7 @@ public class AutoUse extends BaseModule {
     boolean lastAutoUsingSpear = false;
 
     public void onInputEvent() {
-        if (enable.get() && pass()) {
+        if (enable.get() && checkUse() && pass()) {
             if (!mc.player.isUsingItem()) {
                 ItemStack mainHand = mc.player.getMainHandStack();
                 ItemStack offHand = mc.player.getOffHandStack();

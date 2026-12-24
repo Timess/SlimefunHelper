@@ -58,11 +58,12 @@ import me.matl114.utils.ItemStackUtils;
 import me.matl114.utils.algorithms.StateMachine;
 import me.matl114.utils.collections.IndexEntry;
 import me.matl114.utils.config.ValueAccessor;
-import me.matl114.versioned.api.VItem;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockWithEntity;
 import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.component.ComponentMap;
+import net.minecraft.component.ComponentType;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.FoodComponent;
 import net.minecraft.enchantment.Enchantments;
@@ -1478,22 +1479,70 @@ public class InfMiner extends BaseModule {
             return isPickaxe(stack) && isMending(stack) && stack.isDamaged();
         }
 
+        /**
+         * Junk is an item that has no important components, is not a mining product, is not a block entity and is not
+         * whitelisted.
+         */
         private static boolean isDiscardableJunk(
                 InfMiner miner, ItemStack stack, List<Block> base, List<Block> active) {
             if (stack.isEmpty()) return false;
+            // whitelist
             if (miner.whiteListedBlock.get().test(stack.getItem())
                     || miner.specialDrops.get().test(stack.getItem())) return false;
+            if (hasImportantComponents(stack)) return false;
+            // block entities and the blocks the supply task needs
+            if (isUtilityBlock(stack)) return false;
+            // mining products
             if (OreType.DIAMOND.relative(stack.getItem()) || OreType.NETHERITE.relative(stack.getItem())) return false;
             if (isDropOf(stack, base)) return false;
             if (miner.miningTargets.isWhiteListed(stack.getItem())) return false;
+            // products of ores that are not being mined are junk
             if (OreType.forItem(stack.getItem()).isPresent()) return true;
-            if (stack.getItem().getComponents().size()
-                    > Items.STONE.getComponents().size()) return false;
-            if (VItem.getInstance().isTool(stack)
-                    || isUtilityBlock(stack)
-                    || stack.get(DataComponentTypes.FOOD) != null) return false;
-            // BlockItem is a subclass of Item, but ordinary blocks still follow the whitelist.
+            // BlockItem is a subclass of Item, but other Item subclasses may behave specially, so they are kept.
             return stack.getItem() instanceof BlockItem || stack.getItem().getClass() == Item.class;
+        }
+
+        /**
+         * Components that make an item worth keeping when they are present with a non-default value: effects (totem,
+         * potion, food), equipment and tool behaviour, enchantments, stored contents, and custom data such as a name,
+         * lore or plugin data (Slimefun items).
+         */
+        private static final Set<ComponentType<?>> IMPORTANT_COMPONENTS = Set.of(
+                DataComponentTypes.DEATH_PROTECTION,
+                DataComponentTypes.POTION_CONTENTS,
+                DataComponentTypes.SUSPICIOUS_STEW_EFFECTS,
+                DataComponentTypes.FOOD,
+                DataComponentTypes.CONSUMABLE,
+                DataComponentTypes.USE_COOLDOWN,
+                DataComponentTypes.TOOL,
+                DataComponentTypes.WEAPON,
+                DataComponentTypes.BLOCKS_ATTACKS,
+                DataComponentTypes.MAX_DAMAGE,
+                DataComponentTypes.EQUIPPABLE,
+                DataComponentTypes.ATTRIBUTE_MODIFIERS,
+                DataComponentTypes.ENCHANTMENTS,
+                DataComponentTypes.STORED_ENCHANTMENTS,
+                DataComponentTypes.CONTAINER,
+                DataComponentTypes.BUNDLE_CONTENTS,
+                DataComponentTypes.ENTITY_DATA,
+                DataComponentTypes.FIREWORKS,
+                DataComponentTypes.JUKEBOX_PLAYABLE,
+                DataComponentTypes.LODESTONE_TRACKER,
+                DataComponentTypes.CUSTOM_NAME,
+                DataComponentTypes.LORE,
+                DataComponentTypes.CUSTOM_DATA);
+
+        /** Whether the stack cannot stack (max stack size 1) or carries an important component, see above. */
+        private static boolean hasImportantComponents(ItemStack stack) {
+            if (stack.getMaxCount() == 1) return true;
+            ComponentMap components = stack.getComponents();
+            for (ComponentType<?> type : IMPORTANT_COMPONENTS) {
+                Object value = components.get(type);
+                if (value != null && !Objects.equals(value, DataComponentTypes.DEFAULT_ITEM_COMPONENTS.get(type))) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static Set<Block> createXpOres() {

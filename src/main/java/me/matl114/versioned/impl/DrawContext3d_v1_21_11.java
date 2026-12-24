@@ -1,59 +1,64 @@
 package me.matl114.versioned.impl;
 
-import me.matl114.utils.render.ColorQuad;
-import me.matl114.utils.render.Quad;
-import me.matl114.utils.render.UV;
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.systems.ProjectionType;
+import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.AddressMode;
+import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.blaze3d.textures.GpuTextureView;
+import java.util.List;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
+import me.matl114.versioned.accessors.GuiRendererAccess;
 import me.matl114.versioned.api.VDrawContext3d;
-import me.matl114.versioned.api.VRender;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer.TextLayerType;
+import net.minecraft.client.gl.Framebuffer;
+import net.minecraft.client.gl.GpuSampler;
+import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.render.state.ColoredQuadGuiElementRenderState;
+import net.minecraft.client.gui.render.GuiRenderer;
 import net.minecraft.client.gui.render.state.GuiRenderState;
-import net.minecraft.client.gui.render.state.ItemGuiElementRenderState;
 import net.minecraft.client.gui.render.state.SimpleGuiElementRenderState;
-import net.minecraft.client.gui.render.state.TextGuiElementRenderState;
-import net.minecraft.client.gui.render.state.TexturedQuadGuiElementRenderState;
-import net.minecraft.client.render.OverlayTexture;
-import net.minecraft.client.render.TexturedRenderLayers;
+import net.minecraft.client.render.BufferBuilder;
+import net.minecraft.client.render.BuiltBuffer;
+import net.minecraft.client.render.Tessellator;
+import net.minecraft.client.render.fog.FogRenderer;
+import net.minecraft.client.texture.TextureSetup;
 import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.Vec3d;
-import org.joml.Matrix3x2fc;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
 
-/** Replays the GUI element states used by NameTag on its world-facing plane. */
+/**
+ * Draws GUI elements on a world-facing plane.
+ *
+ * <p>GUI drawing is element driven: a DrawContext only records states, and GuiRenderer turns them into quads. This class
+ * lets a separate GuiRenderer prepare the recorded states, so layering, item lighting and glyphs are the same as on the
+ * screen while the renderer and item atlas of the screen stay untouched, and only replaces the final draw: the model view matrix is the world matrix instead of the screen one.
+ *
+ * <p>Limitations: SpecialGuiElementRenderState is ignored, and scissor areas only discard elements that are completely
+ * outside, since a screen space scissor can not describe a rectangle on a rotated plane.
+ */
 public final class DrawContext3d_v1_21_11 extends DrawContext implements VDrawContext3d {
-    private static final int FULL_BRIGHT = 15728880;
-    private final MatrixStack worldMatrices;
+    private static @Nullable GuiRenderer planeRenderer;
+
+    private final Matrix4f planeMatrix;
+
+    private @Nullable RenderPipeline batchPipeline;
+    private @Nullable TextureSetup batchTextures;
+    private @Nullable BufferBuilder batchBuffer;
 
     public DrawContext3d_v1_21_11(MatrixStack matrices) {
         super(MinecraftClient.getInstance(), new GuiRenderState(), 0, 0);
-        this.worldMatrices = matrices;
-        MinecraftClient client = MinecraftClient.getInstance();
-        getMatrices()
-                .translate(
-                        client.getWindow().getScaledWidth() / 2.0F,
-                        client.getWindow().getScaledHeight() / 2.0F);
-    }
-
-    public void render() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        MatrixStack matrices = worldMatrices;
-        matrices.push();
-        try {
-            matrices.translate(
-                    -client.getWindow().getScaledWidth() / 2.0F,
-                    -client.getWindow().getScaledHeight() / 2.0F,
-                    0);
-            // Items are behind their durability bars and count text. NameTag's sprites do not overlap items.
-            GuiRenderState state = this.state;
-            state.forEachItemElement(item -> renderItem(item, matrices));
-            Render_v1_21_11.getVCP().draw();
-            state.forEachSimpleElement(simple -> renderSimple(simple, matrices), GuiRenderState.LayerFilter.ALL);
-            state.forEachTextElement(text -> renderText(text, matrices));
-        } finally {
-            matrices.pop();
-        }
+        // Tooltips are positioned against the window size, so the plane origin is recorded at the window center
+        float centerX = MinecraftClient.getInstance().getWindow().getScaledWidth() / 2.0F;
+        float centerY = MinecraftClient.getInstance().getWindow().getScaledHeight() / 2.0F;
+        getMatrices().translate(centerX, centerY);
+        this.planeMatrix = new Matrix4f(matrices.peek().getPositionMatrix()).translate(-centerX, -centerY, 0.0F);
     }
 
     @Override
@@ -61,90 +66,139 @@ public final class DrawContext3d_v1_21_11 extends DrawContext implements VDrawCo
         return this;
     }
 
-    private static void renderItem(ItemGuiElementRenderState item, MatrixStack matrices) {
-        matrices.push();
+    @Override
+    public void render() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        drawDeferredElements();
+        // Item preparation shares the queue and the buffers of the world, so submit pending world draws first
+        client.gameRenderer.getEntityRenderDispatcher().render();
+        Render_v1_21_11.getVCP().draw();
+
+        GpuBufferSlice fog = RenderSystem.getShaderFog();
+        RenderSystem.setShaderFog(client.gameRenderer.fogRenderer.getFogBuffer(FogRenderer.FogType.NONE));
         try {
-            matrices.multiplyPositionMatrix(toMatrix4f(item.pose()));
-            matrices.translate(item.x() + 8, item.y() + 8, 0);
-            // Keep vanilla GUI display transforms while flattening the item onto the name tag.
-            matrices.scale(16, -16, 0.016F);
-            item.state().render(matrices, Render_v1_21_11.QUEUE, FULL_BRIGHT, OverlayTexture.DEFAULT_UV, 0);
-            var vertices = Render_v1_21_11.getVCP();
-            var outlineVertices = Render_v1_21_11.getOutlineVCP();
-            for (var entry : Render_v1_21_11.QUEUE.getBatchingQueues().values()) {
-                Render_v1_21_11.ITEM_RENDERER.render(entry, vertices, outlineVertices);
-                entry.clear();
-            }
+            prepareElements(client);
+            drawElements(client);
         } finally {
-            matrices.pop();
+            RenderSystem.setShaderFog(fog);
+            this.state.clear();
         }
     }
 
-    private static void renderSimple(SimpleGuiElementRenderState simple, MatrixStack matrices) {
-        if (simple instanceof TexturedQuadGuiElementRenderState texture) {
-            matrices.push();
-            try {
-                matrices.translate(0, 0, 0.05F);
-                matrices.multiplyPositionMatrix(toMatrix4f(texture.pose()));
-                VRender.getInstance()
-                        .drawTexturedQuadCameraCoord(
-                                TexturedRenderLayers.GUI_ATLAS_TEXTURE,
-                                matrices,
-                                quad(texture.x1(), texture.y1(), texture.x2(), texture.y2()),
-                                new UV(texture.u1(), texture.v1(), texture.u2(), texture.v2()),
-                                ColorQuad.of(texture.color()));
-            } finally {
-                matrices.pop();
-            }
-        } else if (simple instanceof ColoredQuadGuiElementRenderState color) {
-            matrices.push();
-            try {
-                matrices.translate(0, 0, 0.05F);
-                matrices.multiplyPositionMatrix(toMatrix4f(color.pose()));
-                VRender.getInstance()
-                        .drawGuiQuadCameraCoord(
-                                matrices,
-                                quad(color.x0(), color.y0(), color.x1(), color.y1()),
-                                ColorQuad.ofYGradient(color.col1(), color.col2()));
-            } finally {
-                matrices.pop();
-            }
-        }
-    }
-
-    private static void renderText(TextGuiElementRenderState text, MatrixStack matrices) {
-        matrices.push();
+    /** Items are rendered to the GUI item atlas here, which needs a screen-like RenderSystem state. */
+    private void prepareElements(MinecraftClient client) {
+        GpuBufferSlice projection = RenderSystem.getProjectionMatrixBuffer();
+        ProjectionType projectionType = RenderSystem.getProjectionType();
+        GpuBufferSlice lights = RenderSystem.getShaderLights();
+        GpuTextureView colorOverride = RenderSystem.outputColorTextureOverride;
+        GpuTextureView depthOverride = RenderSystem.outputDepthTextureOverride;
+        RenderSystem.getModelViewStack().pushMatrix().identity();
         try {
-            matrices.translate(0, 0, 0.06F);
-            matrices.multiplyPositionMatrix(toMatrix4f(text.matrix));
-            text.textRenderer.draw(
-                    text.orderedText,
-                    text.x,
-                    text.y,
-                    text.color,
-                    text.shadow,
-                    matrices.peek().getPositionMatrix(),
-                    Render_v1_21_11.getVCP(),
-                    TextLayerType.SEE_THROUGH,
-                    text.backgroundColor,
-                    FULL_BRIGHT);
-            Render_v1_21_11.getVCP().draw();
+            int frame = GuiRendererAccess.of(client.gameRenderer.guiRenderer).getFrame();
+            GuiRendererAccess.of(getPlaneRenderer(client)).prepareDetachedState(this.state, frame);
         } finally {
-            matrices.pop();
+            RenderSystem.getModelViewStack().popMatrix();
+            RenderSystem.outputColorTextureOverride = colorOverride;
+            RenderSystem.outputDepthTextureOverride = depthOverride;
+            RenderSystem.setShaderLights(lights);
+            RenderSystem.setProjectionMatrix(projection, projectionType);
         }
     }
 
-    private static Quad quad(int x1, int y1, int x2, int y2) {
-        return new Quad(new Vec3d(x1, y1, 0), new Vec3d(x1, y2, 0), new Vec3d(x2, y2, 0), new Vec3d(x2, y1, 0));
+    private static GuiRenderer getPlaneRenderer(MinecraftClient client) {
+        if (planeRenderer == null) {
+            var dispatcher = client.gameRenderer.getEntityRenderDispatcher();
+            planeRenderer = new GuiRenderer(
+                    new GuiRenderState(), Render_v1_21_11.getVCP(), dispatcher.getQueue(), dispatcher, List.of());
+        }
+        return planeRenderer;
     }
 
-    private static Matrix4f toMatrix4f(Matrix3x2fc matrix) {
-        return new Matrix4f()
-                .m00(matrix.m00())
-                .m01(matrix.m01())
-                .m10(matrix.m10())
-                .m11(matrix.m11())
-                .m30(matrix.m20())
-                .m31(matrix.m21());
+    private void drawElements(MinecraftClient client) {
+        GpuBufferSlice transforms = RenderSystem.getDynamicUniforms()
+                .write(
+                        new Matrix4f(RenderSystem.getModelViewMatrix()).mul(planeMatrix),
+                        new Vector4f(1.0F, 1.0F, 1.0F, 1.0F),
+                        new Vector3f(),
+                        new Matrix4f());
+        Framebuffer framebuffer = client.getFramebuffer();
+        this.state.forEachSimpleElement(
+                element -> addToBatch(element, framebuffer, transforms), GuiRenderState.LayerFilter.ALL);
+        drawBatch(framebuffer, transforms);
+    }
+
+    private void addToBatch(SimpleGuiElementRenderState element, Framebuffer framebuffer, GpuBufferSlice transforms) {
+        RenderPipeline pipeline = element.pipeline();
+        TextureSetup textures = element.textureSetup();
+        if (batchBuffer == null || pipeline != batchPipeline || !textures.equals(batchTextures)) {
+            drawBatch(framebuffer, transforms);
+            batchPipeline = pipeline;
+            batchTextures = textures;
+            batchBuffer = Tessellator.getInstance().begin(pipeline.getVertexFormatMode(), pipeline.getVertexFormat());
+        }
+        element.setupVertices(batchBuffer);
+    }
+
+    private void drawBatch(Framebuffer framebuffer, GpuBufferSlice transforms) {
+        if (batchBuffer == null) {
+            return;
+        }
+        BuiltBuffer built = batchBuffer.endNullable();
+        batchBuffer = null;
+        if (built == null) {
+            return;
+        }
+        try (built) {
+            BuiltBuffer.DrawParameters parameters = built.getDrawParameters();
+            GpuBuffer vertices = parameters.format().uploadImmediateVertexBuffer(built.getBuffer());
+            RenderSystem.ShapeIndexBuffer sequential = RenderSystem.getSequentialBuffer(parameters.mode());
+            GpuBuffer indices = sequential.getIndexBuffer(parameters.indexCount());
+
+            GpuTextureView color = RenderSystem.outputColorTextureOverride != null
+                    ? RenderSystem.outputColorTextureOverride
+                    : framebuffer.getColorAttachmentView();
+            GpuTextureView depth = null;
+            if (framebuffer.useDepthAttachment) {
+                depth = RenderSystem.outputDepthTextureOverride != null
+                        ? RenderSystem.outputDepthTextureOverride
+                        : framebuffer.getDepthAttachmentView();
+            }
+            try (RenderPass pass = RenderSystem.getDevice()
+                    .createCommandEncoder()
+                    .createRenderPass(
+                            () -> "GUI plane in world", color, OptionalInt.empty(), depth, OptionalDouble.empty())) {
+                // the GUI pipelines cull back faces, so the plane is only visible from the front
+                pass.setPipeline(batchPipeline);
+                RenderSystem.bindDefaultUniforms(pass);
+                pass.setUniform("DynamicTransforms", transforms);
+                bindTextures(pass, batchPipeline, batchTextures);
+                pass.setVertexBuffer(0, vertices);
+                pass.setIndexBuffer(indices, sequential.getIndexType());
+                pass.drawIndexed(0, 0, parameters.indexCount(), 1);
+            }
+        }
+    }
+
+    private static void bindTextures(RenderPass pass, RenderPipeline pipeline, TextureSetup textures) {
+        if (textures.texure0() != null) {
+            // Only prepared items use this pipeline. Their atlas matches the GUI scale, not the size on the plane, so
+            // nearest sampling would flicker when the plane is far away
+            GpuSampler sampler = pipeline == RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA
+                    ? RenderSystem.getSamplerCache()
+                            .get(
+                                    AddressMode.CLAMP_TO_EDGE,
+                                    AddressMode.CLAMP_TO_EDGE,
+                                    FilterMode.LINEAR,
+                                    FilterMode.NEAREST,
+                                    false)
+                    : textures.sampler0();
+            pass.bindTexture("Sampler0", textures.texure0(), sampler);
+        }
+        if (textures.texure1() != null) {
+            pass.bindTexture("Sampler1", textures.texure1(), textures.sampler1());
+        }
+        if (textures.texure2() != null) {
+            pass.bindTexture("Sampler2", textures.texure2(), textures.sampler2());
+        }
     }
 }

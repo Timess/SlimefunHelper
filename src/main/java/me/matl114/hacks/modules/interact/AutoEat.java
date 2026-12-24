@@ -354,7 +354,7 @@ public class AutoEat extends BaseModule {
 
     public void onTickPre() {
         ClientPlayerEntity player = mc.player;
-        if (checkNull()) {
+        if (!checkUse()) {
             if (eating) {
                 stopEating();
             }
@@ -396,7 +396,7 @@ public class AutoEat extends BaseModule {
             return;
         }
         ClientPlayerEntity player = mc.player;
-        if (enable.get()) {
+        if (enable.get() && checkUse()) {
             if (!eating) {
                 boolean canStartEat = false;
                 boolean useInv = inv.get();
@@ -487,6 +487,7 @@ public class AutoEat extends BaseModule {
     public void onRightClick(Event<UseItem> event) {
         Hand hand = event.context.hand();
         if (enable.get()
+                && checkUse()
                 && forceEatLeftClick.get()
                 && mc.options.useKey.isPressed()
                 && !eating

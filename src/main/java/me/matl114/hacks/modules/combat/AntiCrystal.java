@@ -9,14 +9,11 @@ import me.matl114.accessors.access.FireworkRocketEntityAccess;
 import me.matl114.accessors.access.HitResultAccess;
 import me.matl114.accessors.access.KeyBindAccess;
 import me.matl114.accessors.events.EntityAccess;
-import me.matl114.events.Event;
 import me.matl114.events.Listener;
-import me.matl114.events.impl.EventContainer;
 import me.matl114.gui.basic.DrawableWidget;
 import me.matl114.hacks.InteractionTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
-import me.matl114.hacks.api.ModulePreset;
 import me.matl114.hacks.modules.interact.AutoSurround;
 import me.matl114.hacks.modules.interact.Interact;
 import me.matl114.hacks.modules.interact.InteractExtra;
@@ -32,10 +29,12 @@ import me.matl114.hacks.utils.RaycastUtils;
 import me.matl114.hacks.utils.config.EntrySet;
 import me.matl114.hacks.utils.config.Regex;
 import me.matl114.hacks.utils.enums.GhostHandMode;
+import me.matl114.hacks.utils.enums.MultiTaskMode;
 import me.matl114.hacks.utils.tasks.TimerExecutor;
 import me.matl114.hooks.ViaFabricPlusHooks;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.*;
+import me.matl114.managers.config.EnumRef;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.*;
 import me.matl114.utils.collections.IndexEntry;
@@ -77,8 +76,8 @@ public class AntiCrystal extends BaseModule {
 
     public final FlagRef onlyAround = flagBuilder(root.add("only-around-self")).build();
 
-    public final FlagRef eatingAbort = builder(root.add("using-item-abort"), Boolean.class)
-            .defaultValue(false)
+    public final EnumRef<MultiTaskMode> eatingAbort = builder(root.add("using-item-abort"), MultiTaskMode.class)
+            .defaultValue(MultiTaskMode.REJECT_MULTITASK)
             .build();
 
     public final EnumRef<GhostHandMode> ghostHand = builder(root.add("ghost-hand-mode"), GhostHandMode.class)
@@ -142,12 +141,6 @@ public class AntiCrystal extends BaseModule {
         super.registerAll();
         registerListener(Listener.getPreHandleInputEvents(), this::onPreInputEvent);
         registerListener(Listener.getPostHandleInputEvents(), this::onPostInputEvent);
-        registerListener(Listener.getCustomListener().getChannel(ModulePreset.class), this::onModulePreset);
-    }
-
-    public void onModulePreset(Event<EventContainer<ModulePreset>> event) {
-        ModulePreset preset = event.context.getValue();
-        if (preset.isMultitaskPreset()) eatingAbort.set(preset.getEatingAbort(eatingAbort.get()));
     }
 
     @Override
@@ -266,9 +259,9 @@ public class AntiCrystal extends BaseModule {
                 }
             }
         }
-        if (enable.get()) {
+        if (enable.get() && checkInteract()) {
 
-            if (eatingAbort.get() && mc.player.isUsingItem()) return;
+            if (eatingAbort.get().isMultiTask(mc.player)) return;
             Set<BlockPos> pendingMines = MiningProgressManager.INSTANCE.getBreakingMap().values().stream()
                     .filter(s -> TargetSelector.INSTANCE.canAttack(s.player))
                     .filter(MiningProgressManager.BlockBreakTracker::canMine)
@@ -461,7 +454,10 @@ public class AntiCrystal extends BaseModule {
                                                 hitPoint.subtract(mc.player.getEyePos())
                                                         .normalize(),
                                                 true,
-                                                Interact.INSTANCE.swingHandBlock.get());
+                                                Interact.INSTANCE
+                                                        .swingHandBlock
+                                                        .get()
+                                                        .swingHand());
                                         break shoot;
                                     }
                                 }

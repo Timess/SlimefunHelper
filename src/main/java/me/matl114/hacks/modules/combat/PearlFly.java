@@ -21,11 +21,13 @@ import me.matl114.hacks.utils.HotKeyUtils;
 import me.matl114.hacks.utils.PlayerInputUtils;
 import me.matl114.hacks.utils.RaycastUtils;
 import me.matl114.hacks.utils.RenderUtils;
+import me.matl114.hacks.utils.config.AnimationOption;
 import me.matl114.hacks.utils.config.WrapColor;
 import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.render.RenderCollectors;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.*;
+import me.matl114.managers.config.NBTRef;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.*;
 import me.matl114.utils.render.RenderCollector;
@@ -104,8 +106,9 @@ public class PearlFly extends BaseModule {
 
     public final FlagRef offhand = flagBuilder(pearl.add("offhand")).build();
 
-    public final FlagRef swingHand =
-            builder(pearl.add("swing-hand"), Boolean.class).defaultValue(true).build();
+    public final NBTRef<AnimationOption> swingHand = builder(pearl.add("swing-hand"), AnimationOption.class)
+            .defaultValue(AnimationOption.useItem(true))
+            .build();
 
     @Override
     public void registerAll() {
@@ -117,7 +120,7 @@ public class PearlFly extends BaseModule {
     Vec2f pearlThrowRotation = null;
 
     public void onInputEvent() {
-        if (checkNull()) return;
+        if (!checkUse()) return;
         if (enablePearlPhase.get()) {
             var pose = mc.player.getPose();
             if (pose == EntityPose.SWIMMING) {
@@ -362,7 +365,11 @@ public class PearlFly extends BaseModule {
         boolean offHand = offhand.get() || re.index() == 40;
         Runnable runnable = InvExtra.INSTANCE.swapItemToHand(re.index(), offHand, ghostHand.get());
         if (runnable == null) return false;
-        InteractionTasks.interactItem(offHand ? Hand.OFF_HAND : Hand.MAIN_HAND, look, true, swingHand.get());
+        InteractionTasks.interactItem(
+                offHand ? Hand.OFF_HAND : Hand.MAIN_HAND,
+                look,
+                true,
+                swingHand.get().swingHand());
         runnable.run();
         return true;
     }

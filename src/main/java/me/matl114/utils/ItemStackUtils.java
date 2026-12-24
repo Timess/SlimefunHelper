@@ -24,6 +24,9 @@ import net.minecraft.component.type.*;
 import net.minecraft.enchantment.Enchantment;
 import net.minecraft.enchantment.Enchantments;
 import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.entity.attribute.EntityAttribute;
+import net.minecraft.entity.attribute.EntityAttributeModifier;
+import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.item.*;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtElement;
@@ -554,9 +557,26 @@ public class ItemStackUtils {
         }
     }
 
-    /** Compares only the tool component and efficiency level; it does not check item type or other components. */
+    /** 参与挖掘速度计算的属性。 */
+    private static final List<RegistryEntry<EntityAttribute>> MINING_ATTRIBUTES = List.of(
+            EntityAttributes.MINING_EFFICIENCY,
+            EntityAttributes.BLOCK_BREAK_SPEED,
+            EntityAttributes.SUBMERGED_MINING_SPEED);
+
+    /** 参与挖掘速度计算的附魔。 */
+    private static final List<RegistryKey<Enchantment>> MINING_ENCHANTMENTS =
+            List.of(Enchantments.EFFICIENCY, Enchantments.AQUA_AFFINITY);
+
+    /**
+     * Compares everything on the stacks that affects mining speed when held: the tool component, the levels of
+     * mining enchantments, and the main-hand bonuses to mining attributes. Item type, damage and other
+     * components are ignored.
+     */
     public static boolean matchItemMiningAbility(ItemStack stack1, ItemStack stack2) {
-        return Objects.equals(stack1.get(TOOL), stack2.get(TOOL)) && matchEfficiency(stack1, stack2);
+        return stack1 == stack2
+                || Objects.equals(stack1.get(TOOL), stack2.get(TOOL))
+                        && matchMiningEnchantments(stack1, stack2)
+                        && matchMiningAttributes(stack1, stack2);
     }
 
     /** Compares item type and component patches, ignoring custom data except PublicBukkitValues; stack count is ignored. */
@@ -588,16 +608,68 @@ public class ItemStackUtils {
         }
     }
 
-    private static boolean matchEfficiency(ItemStack stack1, ItemStack stack2) {
-        ItemEnchantmentsComponent ench1 = stack1.get(ENCHANTMENTS);
-        ItemEnchantmentsComponent ench2 = stack2.get(ENCHANTMENTS);
-        if (ench1 == null || ench2 == null) {
-            return ench1 == ench2;
-        } else {
-            RegistryEntry<Enchantment> efficient = RegistryUtils.getRegistryEntry(registry(), Enchantments.EFFICIENCY);
-
-            return efficient == null || (ench1.getLevel(efficient) == ench2.getLevel(efficient));
+    private static boolean matchMiningEnchantments(ItemStack stack1, ItemStack stack2) {
+        // 空手没有附魔组件，按没有附魔处理
+        ItemEnchantmentsComponent ench1 = stack1.getOrDefault(ENCHANTMENTS, ItemEnchantmentsComponent.DEFAULT);
+        ItemEnchantmentsComponent ench2 = stack2.getOrDefault(ENCHANTMENTS, ItemEnchantmentsComponent.DEFAULT);
+        if (ench1.equals(ench2)) {
+            return true;
         }
+        for (RegistryKey<Enchantment> key : MINING_ENCHANTMENTS) {
+            RegistryEntry<Enchantment> entry = RegistryUtils.getRegistryEntry(registry(), key);
+            if (entry != null && ench1.getLevel(entry) != ench2.getLevel(entry)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean matchMiningAttributes(ItemStack stack1, ItemStack stack2) {
+        var modifiers1 = getMiningModifiers(stack1);
+        var modifiers2 = getMiningModifiers(stack2);
+        if (modifiers1.equals(modifiers2)) {
+            return true;
+        }
+        // 修饰符不同但总增幅相同时，挖掘能力仍然一致
+        for (RegistryEntry<EntityAttribute> attribute : MINING_ATTRIBUTES) {
+            double[] bonus1 = sumModifiers(modifiers1.getOrDefault(attribute, Map.of()));
+            double[] bonus2 = sumModifiers(modifiers2.getOrDefault(attribute, Map.of()));
+            for (int i = 0; i < bonus1.length; i++) {
+                if (Math.abs(bonus1[i] - bonus2[i]) > 1.0E-6) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** 主手持有该物品时对挖掘属性的修饰符（含附魔提供的），同一属性下相同 id 只保留最后一个，与实际应用时一致。 */
+    private static Map<RegistryEntry<EntityAttribute>, Map<Identifier, EntityAttributeModifier>> getMiningModifiers(
+            ItemStack stack) {
+        Map<RegistryEntry<EntityAttribute>, Map<Identifier, EntityAttributeModifier>> modifiers = new HashMap<>();
+        if (!stack.isEmpty()) {
+            stack.applyAttributeModifiers(EquipmentSlot.MAINHAND, (attribute, modifier) -> {
+                if (MINING_ATTRIBUTES.contains(attribute)) {
+                    modifiers.computeIfAbsent(attribute, k -> new HashMap<>()).put(modifier.id(), modifier);
+                }
+            });
+        }
+        return modifiers;
+    }
+
+    /** 按运算类型汇总增幅：{加值, 基础倍率, 总倍率}。 */
+    private static double[] sumModifiers(Map<Identifier, EntityAttributeModifier> modifiers) {
+        double add = 0.0D;
+        double multipliedBase = 0.0D;
+        double multipliedTotal = 1.0D;
+        for (EntityAttributeModifier modifier : modifiers.values()) {
+            switch (modifier.operation()) {
+                case ADD_VALUE -> add += modifier.value();
+                case ADD_MULTIPLIED_BASE -> multipliedBase += modifier.value();
+                case ADD_MULTIPLIED_TOTAL -> multipliedTotal *= 1.0D + modifier.value();
+            }
+        }
+        return new double[] {add, multipliedBase, multipliedTotal};
     }
 
     protected static String BUKKIT_NAMESPACE = "PublicBukkitValues";

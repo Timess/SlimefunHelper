@@ -17,7 +17,6 @@ import net.minecraft.entity.*;
 import net.minecraft.item.*;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.*;
-import org.jetbrains.annotations.ApiStatus;
 
 public class CombatTasks {
     public static void init() {}
@@ -267,9 +266,6 @@ public class CombatTasks {
     @Getter
     private static ElytraBot elytraBot;
 
-    @ApiStatus.Experimental
-    @Getter
-    private static TransactionBlocker transactionBlocker;
     // todo: 带矛冲锋
 
     // todo antikb
@@ -311,7 +307,6 @@ public class CombatTasks {
         antiReplenish = new AntiReplenish().register(m);
         antiCrystal = new AntiCrystal().register(m);
         elytraBot = new ElytraBot().register(m);
-        // transactionBlocker = new TransactionBlocker().register(m);
     }
 
     static {

@@ -14,10 +14,6 @@ public enum LegalInteractMode implements ConfigEnum {
         return "legal_interact_mode";
     }
 
-    public boolean isLegal() {
-        return this != NONE;
-    }
-
     public boolean canMultiRotPlace() {
         return this == NONE || this == LEGACY_SLIENT_ROT;
     }

@@ -1,21 +1,21 @@
 package me.matl114.hacks.modules.combat;
 
 import java.util.*;
-import me.matl114.events.Event;
 import me.matl114.events.Listener;
-import me.matl114.events.impl.EventContainer;
 import me.matl114.hacks.InteractionTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
-import me.matl114.hacks.api.ModulePreset;
 import me.matl114.hacks.modules.interact.InteractExtra;
 import me.matl114.hacks.modules.inv.InvExtra;
 import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.InteractUtils;
+import me.matl114.hacks.utils.config.AnimationOption;
 import me.matl114.hacks.utils.config.EntrySet;
+import me.matl114.hacks.utils.config.PlaceOption;
 import me.matl114.hacks.utils.entity.Predictor;
 import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hacks.utils.enums.LegalInteractMode;
+import me.matl114.hacks.utils.enums.MultiTaskMode;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.DoubleRef;
 import me.matl114.managers.config.EnumRef;
@@ -30,6 +30,7 @@ import me.matl114.utils.collections.FlagEntry;
 import me.matl114.utils.collections.IndexEntry;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.BlockWithEntity;
+import net.minecraft.block.Blocks;
 import net.minecraft.block.FenceGateBlock;
 import net.minecraft.block.TrapdoorBlock;
 import net.minecraft.block.enums.BlockHalf;
@@ -51,6 +52,77 @@ public class AutoTrap extends BaseModule {
     public AutoTrap() {
         super("AutoTrap");
         bindFlag(enable);
+    }
+
+    private int tryChargeCrawlGate(BlockPos headPos, BlockPos feetPos) {
+        for (Direction direction : Direction.values()) {
+            BlockPos neighborPos = headPos.offset(direction);
+            BlockState neighborState = mc.world.getBlockState(neighborPos);
+            if (neighborState.isOf(Blocks.REDSTONE_BLOCK)
+                    || neighborState.isOf(Blocks.REDSTONE_TORCH)
+                    || neighborState.isOf(Blocks.REDSTONE_WALL_TORCH)
+                    || mc.world.getEmittedRedstonePower(neighborPos, direction.getOpposite()) > 0) {
+                return 0;
+            }
+        }
+        int searchSize = ghostHand.get().getSearchSize(offhand.get());
+        if (autoCrawlTorchCharge.get()) {
+            IndexEntry<ItemStack> torch =
+                    InventoryUtils.findPlayerItem(stack -> stack.isOf(Items.REDSTONE_TORCH), searchSize, true, false);
+            BlockPos supportPos = feetPos.down();
+            if (torch != null
+                    && mc.world.getBlockState(feetPos).isReplaceable()
+                    && InteractUtils.canBlockPlace(mc.player, feetPos, Blocks.REDSTONE_TORCH.getDefaultState())
+                    && (placeOption.get().positionPlace()
+                            || InteractionTasks.checkPositionPlace(supportPos, Direction.UP, mc.player.getPos()))) {
+                BlockHitResult hitResult =
+                        new BlockHitResult(feetPos.toCenterPos().add(0, -0.5, 0), Direction.UP, supportPos, false);
+                if (InteractExtra.INSTANCE.isWithinInteractRange(mc.player.getPos(), supportPos)
+                        && InteractionTasks.canHandleInteract(mode.get(), hitResult)) {
+                    return placeCrawlCharge(torch, hitResult);
+                }
+            }
+        }
+        if (autoCrawlRedstoneBlockCharge.get()) {
+            IndexEntry<ItemStack> redstoneBlock =
+                    InventoryUtils.findPlayerItem(stack -> stack.isOf(Items.REDSTONE_BLOCK), searchSize, true, false);
+            if (redstoneBlock == null) {
+                return 0;
+            }
+            for (Direction direction : Direction.values()) {
+                BlockPos placePos = headPos.offset(direction);
+                if (!mc.world.getBlockState(placePos).isReplaceable()
+                        || !InteractUtils.canBlockPlace(mc.player, placePos, Blocks.REDSTONE_BLOCK.getDefaultState())) {
+                    continue;
+                }
+                FlagEntry<BlockHitResult> hitResult =
+                        InteractionTasks.getPlaceSupportingResult(placePos, placeOption.get());
+                if (!InteractUtils.canInteractAndPlace(mc.player, hitResult)
+                        || !InteractExtra.INSTANCE.isWithinInteractRange(
+                                mc.player.getPos(), hitResult.val().getBlockPos())
+                        || !InteractionTasks.canHandleInteract(mode.get(), hitResult.val())) {
+                    continue;
+                }
+                return placeCrawlCharge(redstoneBlock, hitResult.val());
+            }
+        }
+        return 0;
+    }
+
+    private int placeCrawlCharge(IndexEntry<ItemStack> supply, BlockHitResult hitResult) {
+        boolean handIsOffhand = offhand.get() || supply.index() == 40;
+        Runnable callback = InvExtra.INSTANCE.swapItemToHand(supply.index(), handIsOffhand, ghostHand.get());
+        if (callback == null) {
+            return 0;
+        }
+        boolean completed = InteractionTasks.handlePlaceMode(
+                        mode.get(),
+                        hitResult,
+                        handIsOffhand ? Hand.OFF_HAND : Hand.MAIN_HAND,
+                        swingHand.get().swingHand())
+                .isFinished();
+        InteractionTasks.finishInteractGhostHand(mode.get(), callback);
+        return completed ? 1 : 0;
     }
 
     public final ModulePath root = makePath(Configs.COMBAT_CONFIG, "combat-utils.auto-trap");
@@ -76,7 +148,9 @@ public class AutoTrap extends BaseModule {
     public final EnumRef<LegalInteractMode> mode = builder(root.add("mode"), LegalInteractMode.class)
             .defaultValue(LegalInteractMode.DELAY_MOVEMENT)
             .build();
-    public final FlagRef airplace = flagBuilder(root.add("air-place")).build();
+    public final NBTRef<PlaceOption> placeOption = builder(root.add("air-place"), PlaceOption.class)
+            .defaultValue(new PlaceOption(false, false))
+            .build();
     public final FlagRef offhand = flagBuilder(root.add("offhand-enable")).build();
     public final FlagRef footPlate = flagBuilder(root.add("foot-plate")).build();
     public final FlagRef foot = flagBuilder(root.add("foot")).build();
@@ -94,14 +168,15 @@ public class AutoTrap extends BaseModule {
     public final FlagRef onlyBlastResistance = builder(root.add("only-blast-resistance"), Boolean.class)
             .defaultValue(true)
             .build();
-    public final FlagRef eatingAbort = builder(root.add("using-item-abort"), Boolean.class)
-            .defaultValue(false)
+    public final EnumRef<MultiTaskMode> eatingAbort = builder(root.add("using-item-abort"), MultiTaskMode.class)
+            .defaultValue(MultiTaskMode.REJECT_MULTITASK)
             .build();
     public final EnumRef<GhostHandMode> ghostHand = builder(root.add("ghost-hand-mode"), GhostHandMode.class)
             .defaultValue(GhostHandMode.INV_SWAP)
             .build();
-    public final FlagRef swingHand =
-            builder(root.add("swing-hand"), Boolean.class).defaultValue(true).build();
+    public final NBTRef<AnimationOption> swingHand = builder(root.add("swing-hand"), AnimationOption.class)
+            .defaultValue(AnimationOption.place(true))
+            .build();
     public final ModulePath autoCrawlConfig = root.add("auto-crawl");
     public final FlagRef autoCrawl = flagBuilder(autoCrawlConfig.addEnable()).build();
     public final KeyBindRef hotkey2 = moduleEntry(
@@ -109,21 +184,24 @@ public class AutoTrap extends BaseModule {
             .build();
     public final FlagRef autoCrawlZeroTickInteract =
             flagBuilder(autoCrawlConfig.add("zero-tick-interact")).build();
+    public final FlagRef autoCrawlTorchCharge =
+            flagBuilder(autoCrawlConfig.add("torch-charge")).build();
+    public final FlagRef autoCrawlRedstoneBlockCharge =
+            flagBuilder(autoCrawlConfig.add("redstone-block-charge")).build();
     private int delayTicks;
 
     @Override
     public void registerAll() {
         super.registerAll();
         registerListener(Listener.getPreHandleInputEvents(), this::onInput);
-        registerListener(Listener.getCustomListener().getChannel(ModulePreset.class), this::onPreset);
     }
 
     private void onInput() {
-        if (checkNull()) {
+        if (!checkInteract()) {
             return;
         }
 
-        if (eatingAbort.get() && mc.player.isUsingItem()) {
+        if (eatingAbort.get().isMultiTask(mc.player)) {
             return;
         }
         if (++delayTicks >= delay.get()) {
@@ -273,8 +351,7 @@ public class AutoTrap extends BaseModule {
             if (!state.isAir() && !state.isLiquid() && !state.isReplaceable()) {
                 continue;
             }
-            FlagEntry<BlockHitResult> hitResult = InteractionTasks.getPlaceSupportingResult(
-                    pos, airplace.get(), !mode.get().isLegal());
+            FlagEntry<BlockHitResult> hitResult = InteractionTasks.getPlaceSupportingResult(pos, placeOption.get());
             if (!InteractUtils.canInteractAndPlace(mc.player, hitResult)) {
                 continue;
             }
@@ -293,7 +370,7 @@ public class AutoTrap extends BaseModule {
                             mode.get(),
                             hitResult.val(),
                             handIsOffhand ? Hand.OFF_HAND : Hand.MAIN_HAND,
-                            swingHand.get())
+                            swingHand.get().swingHand())
                     .isFinished();
             placed++;
             if (!completed || placed >= maxPlaces) {
@@ -331,6 +408,12 @@ public class AutoTrap extends BaseModule {
         BlockPos headPos = feetPos.up();
         BlockState headState = mc.world.getBlockState(headPos);
         if (headState.getBlock() instanceof FenceGateBlock) {
+            if (!mc.world.isReceivingRedstonePower(headPos)) {
+                int charged = tryChargeCrawlGate(headPos, feetPos);
+                if (charged > 0) {
+                    return charged;
+                }
+            }
             return headState.get(FenceGateBlock.OPEN) ? interactWithCrawlBlock(headPos) : 0;
         }
         if (headState.getBlock() instanceof TrapdoorBlock) {
@@ -356,9 +439,17 @@ public class AutoTrap extends BaseModule {
         if (trapdoor && trapdoorHalf == null) {
             return 0;
         }
+        if (!trapdoor && !mc.world.isReceivingRedstonePower(headPos)) {
+            int charged = tryChargeCrawlGate(headPos, feetPos);
+            if (charged > 0) {
+                return charged;
+            }
+        }
         BlockState crawlState = ((BlockItem) supply.val().getItem()).getBlock().getDefaultState();
         if (trapdoor) {
             crawlState = crawlState.with(TrapdoorBlock.HALF, trapdoorHalf).with(TrapdoorBlock.OPEN, false);
+        } else if (mc.world.isReceivingRedstonePower(headPos)) {
+            crawlState = crawlState.with(FenceGateBlock.OPEN, true);
         }
         FlagEntry<BlockHitResult> hitResult = null;
         for (Direction direction :
@@ -367,11 +458,7 @@ public class AutoTrap extends BaseModule {
                     ? crawlState.with(TrapdoorBlock.FACING, direction.getOpposite())
                     : crawlState;
             FlagEntry<BlockHitResult> candidate = InteractionTasks.createSpecificStateHitResult(
-                    direction,
-                    headPos,
-                    candidateState,
-                    airplace.get(),
-                    !mode.get().isLegal());
+                    direction, headPos, candidateState, placeOption.get());
             if (candidate == null) {
                 continue;
             }
@@ -393,7 +480,8 @@ public class AutoTrap extends BaseModule {
             return 0;
         }
         Hand hand = handIsOffhand ? Hand.OFF_HAND : Hand.MAIN_HAND;
-        boolean completed = InteractionTasks.handlePlaceMode(mode.get(), hitResult.val(), hand, swingHand.get())
+        boolean completed = InteractionTasks.handlePlaceMode(
+                        mode.get(), hitResult.val(), hand, swingHand.get().swingHand())
                 .isFinished();
         InteractionTasks.finishInteractGhostHand(mode.get(), callback);
         return completed || (trapdoor && autoCrawlZeroTickInteract.get()) ? 1 : 0;
@@ -406,7 +494,10 @@ public class AutoTrap extends BaseModule {
             return 0;
         }
         return InteractionTasks.handlePlaceMode(
-                                mode.get(), hitResult, offhand.get() ? Hand.OFF_HAND : Hand.MAIN_HAND, swingHand.get())
+                                mode.get(),
+                                hitResult,
+                                offhand.get() ? Hand.OFF_HAND : Hand.MAIN_HAND,
+                                swingHand.get().swingHand())
                         .isFinished()
                 ? 1
                 : 0;
@@ -464,15 +555,5 @@ public class AutoTrap extends BaseModule {
                 ghostHand.get().getSearchSize(offhand.get()),
                 false,
                 false);
-    }
-
-    private void onPreset(Event<EventContainer<ModulePreset>> event) {
-        ModulePreset preset = event.context.getValue();
-        if (preset.isAirplacePreset()) airplace.set(preset.getAirplace(airplace.get()));
-        if (preset.isSwingPlacePreset()) swingHand.set(preset.getSwingPlace(swingHand.get()));
-        if (preset.isMultitaskPreset()) eatingAbort.set(preset.getEatingAbort(eatingAbort.get()));
-        if (!preset.isOptionPreset()) {
-            airplace.set(!preset.hasAC());
-        }
     }
 }

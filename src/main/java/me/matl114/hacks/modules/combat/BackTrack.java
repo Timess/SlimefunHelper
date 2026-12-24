@@ -6,6 +6,7 @@ import java.util.Set;
 import me.matl114.events.*;
 import me.matl114.events.Event;
 import me.matl114.events.impl.Render3D;
+import me.matl114.events.packets.PacketQueueStatus;
 import me.matl114.events.packets.PacketStorage;
 import me.matl114.events.packets.PacketStorageRecvImpl;
 import me.matl114.hacks.api.BaseModule;
@@ -61,7 +62,7 @@ public class BackTrack extends BaseModule {
     public void registerAll() {
         super.registerAll();
         registerListener(PacketManager.getPacketQueueInEvent(), this::onQueuePlayerPosition);
-        registerListener(PacketManager.getQueueShutdownEvent(), this::onShutdown);
+        registerListener(PacketManager.getWorldShutdownEvent(), this::onShutdown);
         registerListener(Listener.getPreTick(), this::onTick);
         registerListener(RenderListener.getRender3DEvent(), this::onRender);
     }
@@ -162,7 +163,7 @@ public class BackTrack extends BaseModule {
             }
             event.cancel();
         }
-        if (enable.get() && currentTarget != null && event.<Boolean>getArgs(1)) {
+        if (enable.get() && currentTarget != null && event.context.getStatus() == PacketQueueStatus.FLUSH) {
             var storage = event.context;
             if (storage instanceof PacketStorageRecvImpl impl) {
                 var packet = impl.packet();

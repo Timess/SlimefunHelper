@@ -69,7 +69,7 @@ public class ProjectileEnhance extends BaseModule {
             .show(enableTp::get)
             .build();
 
-    public NBTRef<Regex> useItemId = builder(projectile.add("tp-accelerate-exact-tp"), Regex.class)
+    public NBTRef<Regex> useItemId = builder(projectile.add("use-item-id"), Regex.class)
             .defaultValue(new Regex("^(LOGITECH_LASER_GUN)$"))
             .build();
 
@@ -86,7 +86,6 @@ public class ProjectileEnhance extends BaseModule {
     }
 
     public void onModulePreset(Event<EventContainer<ModulePreset>> event) {
-        if (event.context().getValue().isOptionPreset()) return;
         mode.set(LegalServerRotMode.getFromPreset(event.context.getValue()));
     }
 

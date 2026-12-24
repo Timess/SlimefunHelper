@@ -288,7 +288,7 @@ public final class ElytraLandingController {
     }
 
     private static Vec3d glideStep(Vec3d velocity, float pitch, float yaw) {
-        return EntityUtils.calculateGlidingVelocity(mc.player, velocity, Vec3d.fromPolar(pitch, yaw), true);
+        return EntityUtils.calculateGlidingVelocity(mc.player, velocity, pitch, yaw, true);
     }
 
     private static boolean divePassesTarget(

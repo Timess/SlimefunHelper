@@ -12,6 +12,7 @@ import me.matl114.accessors.events.ClientPlayerEntityAccess;
 import me.matl114.events.Event;
 import me.matl114.events.GlobalEventVars;
 import me.matl114.events.Listener;
+import me.matl114.events.impl.LeaveWorld;
 import me.matl114.managers.Tasks;
 import me.matl114.utils.collections.Point;
 import net.fabricmc.api.EnvType;
@@ -127,12 +128,14 @@ public abstract class MinecraftClientEvents {
             Screen disconnectionScreen, boolean transferring, boolean stopSounds, CallbackInfo ci) {
         // origin exit
         // ensure that player is exiting from PLAY stage , we inject before the unloadWorld
+        Listener.getWorldLeavePoint().broadcast(LeaveWorld.disconnect(MinecraftClient.getInstance().world));
         Listener.getServerLeavePoint().handleValue(new Event<>(null, false, false, true));
         Listener.getServerDisconnectPoint().handleValue(new Event<>(null, false, false, transferring));
     }
 
     @Inject(method = "enterReconfiguration", at = @At("HEAD"))
     public void onServerReconfiguration(Screen reconfigurationScreen, CallbackInfo ci) {
+        Listener.getWorldLeavePoint().broadcast(LeaveWorld.reconfiguration(MinecraftClient.getInstance().world));
         Listener.getServerLeavePoint().handleValue(new Event<>(null, false, false, false));
     }
 
@@ -520,6 +523,19 @@ public abstract class MinecraftClientEvents {
         Listener.getPlayerScrollHotBar().handleValue(hotBar);
         if (hotBar.isCancelled()) return;
         original.call(instance, (int) hotBar.context());
+    }
+
+    @Inject(
+            method = "tick",
+            at =
+                    @At(
+                            value = "INVOKE",
+                            target = "Lnet/minecraft/client/world/ClientWorld;tickEntities()V",
+                            shift = At.Shift.BEFORE))
+    private void onPrePlayerUpdate(CallbackInfo ci) {
+        if (this.player != null) {
+            ClientPlayerEntityAccess.of(this.player).getLegalMovementManager().prePlayerUpdate(this.player);
+        }
     }
 
     @Inject(

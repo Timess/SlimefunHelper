@@ -139,7 +139,11 @@ public abstract class LivingEntityMixin extends Entity implements LivingEntityAc
                     this.setVelocity(overriding);
                 } else {
                     this.setVelocity(EntityUtils.calculateGlidingVelocity(
-                            (ClientPlayerEntity) (Entity) this, vec3d, this.getRotationVector(), !this.hasNoGravity()));
+                            (ClientPlayerEntity) (Entity) this,
+                            vec3d,
+                            this.getPitch(),
+                            this.getYaw(),
+                            !this.hasNoGravity()));
                 }
                 ;
                 this.move(MovementType.SELF, this.getVelocity());

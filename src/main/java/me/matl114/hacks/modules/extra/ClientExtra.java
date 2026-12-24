@@ -25,6 +25,7 @@ import me.matl114.utils.Debug;
 import me.matl114.utils.InventoryUtils;
 import me.matl114.utils.ItemStackUtils;
 import me.matl114.versioned.api.VEntity;
+import net.minecraft.SharedConstants;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.client.MinecraftClient;
@@ -99,6 +100,12 @@ public class ClientExtra extends BaseModule {
 
     public final FlagRef logServerExiting =
             flagBuilder(other.add("log-self-server-leaving")).build();
+
+    public final FlagRef enableClientDev = flagBuilder(other.add("enable-client-dev"))
+            .updateListener(s -> {
+                SharedConstants.isDevelopment = s;
+            })
+            .build();
 
     @Override
     public void registerAll() {

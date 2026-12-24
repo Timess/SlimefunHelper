@@ -12,18 +12,17 @@ import me.matl114.accessors.access.PlayerMoveC2SPacketAccess;
 import me.matl114.accessors.hacks.PlayerInteractionAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
-import me.matl114.events.impl.EventContainer;
 import me.matl114.gui.basic.DrawableWidget;
 import me.matl114.hacks.MovTasks;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
-import me.matl114.hacks.api.ModulePreset;
 import me.matl114.hacks.modules.combat.Attack;
 import me.matl114.hacks.modules.inv.InvExtra;
 import me.matl114.hacks.modules.mine.MineExtra;
 import me.matl114.hacks.modules.move.PlayerStateManager;
 import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.InteractUtils;
+import me.matl114.hacks.utils.config.AnimationOption;
 import me.matl114.hacks.utils.enums.GhostHandMode;
 import me.matl114.hooks.ViaFabricPlusHooks;
 import me.matl114.managers.Configs;
@@ -31,6 +30,7 @@ import me.matl114.managers.command.MainCommand;
 import me.matl114.managers.config.EnumRef;
 import me.matl114.managers.config.FlagRef;
 import me.matl114.managers.config.IntRef;
+import me.matl114.managers.config.NBTRef;
 import me.matl114.utils.*;
 import me.matl114.utils.collections.IndexEntry;
 import me.matl114.utils.commands.commandGroup.SubCommand;
@@ -112,7 +112,9 @@ public class InteractTweaks extends BaseModule {
 
     public final FlagRef offhand = flagBuilder(module.add("offhand")).build();
 
-    public final FlagRef swing = flagBuilder(module.add("swing-hand")).build();
+    public final NBTRef<AnimationOption> swing = builder(module.add("swing-hand"), AnimationOption.class)
+            .defaultValue(AnimationOption.place(false))
+            .build();
 
     public final FlagRef logU = flagBuilder(module.add("log-command")).build();
 
@@ -202,12 +204,6 @@ public class InteractTweaks extends BaseModule {
         registerListener(Listener.getPlayerRespawnPoint(), this::onWorldSwitch);
         registerListener(Listener.getPostHandleInputEvents(), this::onPostInputEvent, Integer.MIN_VALUE);
         registerListener(Listener.getPacketPoint().getChannel(PlayerMoveC2SPacket.class), this::onPlayerMoveC2SPacket);
-        registerListener(Listener.getCustomListener().getChannel(ModulePreset.class), this::onModulePreset);
-    }
-
-    public void onModulePreset(Event<EventContainer<ModulePreset>> event) {
-        ModulePreset preset = event.context.getValue();
-        if (preset.isSwingPlacePreset()) swing.set(preset.getSwingPlace(swing.get()));
     }
 
     public boolean duringInputEvent = false;
@@ -1196,7 +1192,7 @@ public class InteractTweaks extends BaseModule {
         @Override
         public void execute(InteractTweaks manager, PlayerEntity player) {
             Entity entitySelect = entity.first(PlayerStateManager.createServer());
-            if (entitySelect == null) return;
+            if (entitySelect == null || !checkAttack()) return;
             var entry = hand.getUseContext();
             if (entry != null) {
                 Runnable runnable = InvExtra.INSTANCE.swapItemToHand(entry.index(), false, manager.ghostHand.get());
@@ -1631,6 +1627,6 @@ public class InteractTweaks extends BaseModule {
     }
 
     private static boolean shouldSwingHandAfterUse() {
-        return INSTANCE != null && INSTANCE.swing.get();
+        return INSTANCE != null && INSTANCE.swing.get().swingHand();
     }
 }

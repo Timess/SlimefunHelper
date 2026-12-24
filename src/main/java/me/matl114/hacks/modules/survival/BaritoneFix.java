@@ -18,8 +18,8 @@ import me.matl114.hacks.utils.entity.LegalMovementManager;
 import me.matl114.hacks.utils.move.ElytraMotion;
 import me.matl114.hacks.utils.tasks.TimerExecutor;
 import me.matl114.hooks.BaritoneHooks;
-import me.matl114.hooks.impl.baritone.BaritoneFuture;
-import me.matl114.hooks.impl.baritone.BaritoneLanding;
+import me.matl114.hooks.interfaces.baritone.BaritoneFuture;
+import me.matl114.hooks.interfaces.baritone.BaritoneLanding;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.*;
 import me.matl114.managers.input.MultiKeyBind;
@@ -94,7 +94,7 @@ public class BaritoneFix extends BaseModule {
             flagBuilder(fix.add("baritone-force-pause")).build();
 
     public final KeyBindRef togglePauseElytraProcess = toggleHotkey(
-                    fix.add("baritone-pause-hotkey"), new MultiKeyBind(), fix.add("baritone-force-pause"))
+                    fix.add("baritone-force-pause-hotkey"), new MultiKeyBind(), fix.add("baritone-force-pause"))
             .build();
 
     public final KeyBindRef pauseKey = builder(fix.add("baritone-pause-hotkey"), KeyBindRef.TYPE)
