@@ -42,6 +42,7 @@ import net.minecraft.network.packet.s2c.play.EntitySpawnS2CPacket;
 import net.minecraft.network.packet.s2c.play.PlayerListS2CPacket;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.RegistryKey;
+import net.minecraft.text.ClickEvent;
 import net.minecraft.text.HoverEvent;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
@@ -194,9 +195,6 @@ public class EntityLog extends BaseModule {
             BiConsumer<BlockPos, BlockEntity> notifySign = (blockPosition, blockEntity) -> {
                 if (blockEntity instanceof SignBlockEntity sign) {
 
-                    int positionHash = blockPosition.hashCode();
-                    int signMessageId = -Math.abs(positionHash);
-
                     StringBuilder sb = new StringBuilder();
                     boolean empty = true;
                     SignText frontTextSnapshot = sign.getFrontText();
@@ -218,21 +216,23 @@ public class EntityLog extends BaseModule {
                     BlockPos signPosition = sign.getPos();
                     Vec3d position = signPosition.toCenterPos();
 
-                    Object[] formatArguments = new Object[(3)];
-                    double x = position.x;
-                    formatArguments[0] = x;
-                    double y = position.y;
-                    formatArguments[1] = y;
-
-                    double z = position.z;
-                    formatArguments[(2)] = z;
-                    String coordinates = ("%.0f, %.0f, %.0f").formatted(formatArguments);
-
                     Debug.chat(Text.literal(sb.toString())
                             .formatted(Formatting.WHITE)
                             .styled(style -> {
+                                Object[] formatArguments = new Object[(3)];
+                                double x = position.x;
+                                formatArguments[0] = x;
+                                double y = position.y;
+                                formatArguments[1] = y;
+
+                                double z = position.z;
+                                formatArguments[(2)] = z;
+                                String coordinates = ("%.0f %.0f %.0f").formatted(formatArguments);
+                                String command = "#goal " + coordinates;
+
                                 HoverEvent hoverEvent = new HoverEvent.ShowText(Text.literal(coordinates));
-                                return style.withHoverEvent(hoverEvent);
+                                return style.withHoverEvent(hoverEvent)
+                                        .withClickEvent(new ClickEvent.SuggestCommand(command));
                             }));
                 }
             };
