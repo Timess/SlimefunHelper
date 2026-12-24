@@ -106,7 +106,7 @@ public class TravellingControl extends BaseModule {
             .build();
 
     public NBTRef<OptionalPrimitive<WrapEnum<ElytraExtra.Al>>> fireworkPullupAl = builder(
-            fireworkGlide.add("firework-pullup-al"), OptionalPrimitive.configEnum(ElytraExtra.Al.class))
+                    fireworkGlide.add("firework-pullup-al"), OptionalPrimitive.configEnum(ElytraExtra.Al.class))
             .defaultValue(
                     new OptionalPrimitive<>(true, NBTTypes.CONFIG_ENUM_TYPE.cast(), new WrapEnum<>(ElytraExtra.Al.V5)))
             .show(() -> controlType.get().isIn(Type.ELYTRA_FIREWORK_GLIDE))
@@ -192,7 +192,7 @@ public class TravellingControl extends BaseModule {
             .build();
 
     public NBTRef<OptionalPrimitive<WrapEnum<ElytraExtra.Al>>> pitch40FireworkPullupAl = builder(
-            pitch40.add("pitch-40-firework-pullup-al"), OptionalPrimitive.configEnum(ElytraExtra.Al.class))
+                    pitch40.add("pitch-40-firework-pullup-al"), OptionalPrimitive.configEnum(ElytraExtra.Al.class))
             .defaultValue(
                     new OptionalPrimitive<>(true, NBTTypes.CONFIG_ENUM_TYPE.cast(), new WrapEnum<>(ElytraExtra.Al.V5)))
             .show(() ->
@@ -238,7 +238,7 @@ public class TravellingControl extends BaseModule {
             .build();
 
     public NBTRef<OptionalPrimitive<Double>> pitch40HeightLimit = builder(
-            pitch40.add("pitch-40-height-limit"), OptionalPrimitive.DOUBLE_TYPE)
+                    pitch40.add("pitch-40-height-limit"), OptionalPrimitive.DOUBLE_TYPE)
             .defaultValue(new OptionalPrimitive<>(false, NBTTypes.DOUBLE_TYPE, 900.0D))
             .show(() -> controlType.get().isIn(Type.ELYTRA_PITCH40, Type.ELYTRA_GRIM_FLY40))
             .build();
@@ -308,8 +308,8 @@ public class TravellingControl extends BaseModule {
                         TravelManager.SAFE_KICK,
                         () -> safeKick.get()
                                 && type.isIn(
-                                Type.ELYTRA_PITCH40, Type.ELYTRA_PITCH40_OPTIMIZED,
-                                Type.ELYTRA_FIREWORK_GLIDE, Type.ELYTRA_GRIM_FLY40))
+                                        Type.ELYTRA_PITCH40, Type.ELYTRA_PITCH40_OPTIMIZED,
+                                        Type.ELYTRA_FIREWORK_GLIDE, Type.ELYTRA_GRIM_FLY40))
                 .liveParam(TravelElytraFireworkGlide.MAX_FIREWORK_HEIGHT, maxFireworkHeight::get)
                 .liveParam(TravelElytraFireworkGlide.USE_FIREWORKS_BOOST_ANGLE, useFireworksBoostAngle::get)
                 .liveParam(TravelElytraFireworkGlide.FIREWORK_PULLUP_AL, () -> fireworkAl(fireworkPullupAl))

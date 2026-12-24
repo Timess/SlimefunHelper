@@ -13,6 +13,7 @@ import me.matl114.hacks.utils.PlayerInputUtils;
 import me.matl114.hooks.ViaFabricPlusHooks;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.FlagRef;
+import me.matl114.managers.config.IntRef;
 import me.matl114.managers.config.KeyBindRef;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.Debug;
@@ -45,10 +46,45 @@ public class MovExtra extends BaseModule {
     public final FlagRef noJumpDelay =
             flagBuilder(moveSafety.add("disable-jump-delay")).build();
 
+    public FlagRef yaw0 = flagBuilder(moveSafety.add("yaw0")).build();
+    public IntRef yaw0tick = builder(moveSafety.add("yaw0tick"), IntRef.TYPE)
+            .defaultValue(20)
+            .validator(Configs.INT_POSITIVE)
+            .build();
+
     @Override
     public void registerAll() {
         super.registerAll();
         registerListener(Listener.getPlayerNotFlyJumpPoint(), this::onJumpDelay);
+        registerListener(Listener.getPreTick(), this::onTick);
+    }
+
+    private int tickCounter = 0;
+
+    private void onTick(Event<Void> event) {
+
+        if (yaw0.get() && mc.player != null) {
+            do {
+                float lastYaw = PlayerStateManager.INSTANCE.lastYaw;
+                float delta;
+                if (lastYaw > 0f) {
+                    delta = -0.1f; // 正角度 → 减小
+                } else if (lastYaw < 0f) {
+                    delta = 0.1f; // 负角度 → 增大
+                } else {
+                    break; // 已为 0，无需调整
+                }
+
+                if (++tickCounter < yaw0tick.get()) break;
+                tickCounter = 0;
+
+                if (Math.abs(lastYaw) < 0.1f) {
+                    delta = -lastYaw; // 直接归零
+                }
+
+                PlayerStateManager.setPlayerYawSafe(mc.player, lastYaw + delta);
+            } while (false);
+        }
     }
 
     public boolean isFlyingControlled() {

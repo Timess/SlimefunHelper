@@ -69,6 +69,7 @@ import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.BlockEntityTickInvoker;
+import net.minecraft.world.chunk.WorldChunk;
 import org.jetbrains.annotations.ApiStatus;
 import org.spongepowered.asm.mixin.Unique;
 
@@ -734,6 +735,10 @@ public class Listener {
     @Cancelable
     private static final EventChannelDispatcher<SoundInstance> soundAddToHudEvent =
             new EventChannelDispatcher<>(SoundInstance::getId);
+
+    @Getter
+    @Broadcast
+    private static final EventChannel<WorldChunk> ClientChunkCacheReplaceWithPacketDataEvent = new EventChannel<>();
 
     private static final Set<Class<?>> asyncPackets = ImmutableSet.<Class<?>>builder()
             .add(CustomPayloadS2CPacket.class)

@@ -65,6 +65,7 @@
 		"events.WorldChunkEvents",
 		"events.WorldEvents",
 		"events.WorldRendererEvents",
+		"events.ClientChunkManagerMixin",
 		"fix.AbstractElementButtonFixMixin",
 		"fix.ClientPlayerListLookupCMEFix",
 		"fix.EnchantmentLevelFixMixin",

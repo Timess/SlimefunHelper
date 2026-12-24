@@ -1,6 +1,7 @@
 package me.matl114.hacks.modules.render;
 
 import java.util.*;
+import java.util.function.BiConsumer;
 import lombok.AllArgsConstructor;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
@@ -26,6 +27,9 @@ import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.*;
 import me.matl114.utils.render.RenderCollector;
 import me.matl114.versioned.api.VRecord;
+import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.block.entity.SignBlockEntity;
+import net.minecraft.block.entity.SignText;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.network.PlayerListEntry;
@@ -38,13 +42,16 @@ import net.minecraft.network.packet.s2c.play.EntitySpawnS2CPacket;
 import net.minecraft.network.packet.s2c.play.PlayerListS2CPacket;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.RegistryKey;
+import net.minecraft.text.HoverEvent;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.GameMode;
 import net.minecraft.world.World;
+import net.minecraft.world.chunk.WorldChunk;
 
 public class EntityLog extends BaseModule {
     public final ModulePath entityLog = makePath(Configs.RENDER_CONFIG, "detect-entity.entity-log");
@@ -155,6 +162,9 @@ public class EntityLog extends BaseModule {
                     true))
             .build();
 
+    public final FlagRef logSign =
+            builder(entityLog.add("sign"), Boolean.class).defaultValue(true).build();
+
     public void registerAll() {
         super.registerAll();
         registerListener(
@@ -170,6 +180,64 @@ public class EntityLog extends BaseModule {
         registerListener(Listener.getOtherPlayerEntryUpdate(), this::onPlayerListEntryModify);
         registerListener(Listener.getOtherPlayerExitPoint(), this::onPlayerListEntryRemove);
         registerListener(RenderListener.getRender2DEvent(), this::onRender2D);
+        registerListener(
+                Listener.getClientChunkCacheReplaceWithPacketDataEvent(),
+                this::onClientChunkCacheReplaceWithPacketDataEvent);
+    }
+
+    public void onClientChunkCacheReplaceWithPacketDataEvent(Event<WorldChunk> event) {
+
+        if (logSign.get()) {
+
+            WorldChunk chunk = event.context;
+            Map<BlockPos, BlockEntity> blockEntities = chunk.getBlockEntities();
+            BiConsumer<BlockPos, BlockEntity> notifySign = (blockPosition, blockEntity) -> {
+                if (blockEntity instanceof SignBlockEntity sign) {
+
+                    int positionHash = blockPosition.hashCode();
+                    int signMessageId = -Math.abs(positionHash);
+
+                    StringBuilder sb = new StringBuilder();
+                    boolean empty = true;
+                    SignText frontTextSnapshot = sign.getFrontText();
+                    boolean filtered = false;
+
+                    for (var line : frontTextSnapshot.getMessages(filtered)) {
+                        String lineText = ChatUtils.textToString(line);
+                        if (!lineText.isBlank()) {
+                            sb.append(line);
+                            sb.append(" ");
+                            empty = false;
+                        }
+                    }
+
+                    if (empty) {
+                        sb.append(("<empty>"));
+                    }
+
+                    BlockPos signPosition = sign.getPos();
+                    Vec3d position = signPosition.toCenterPos();
+
+                    Object[] formatArguments = new Object[(3)];
+                    double x = position.x;
+                    formatArguments[0] = x;
+                    double y = position.y;
+                    formatArguments[1] = y;
+
+                    double z = position.z;
+                    formatArguments[(2)] = z;
+                    String coordinates = ("%.0f, %.0f, %.0f").formatted(formatArguments);
+
+                    Debug.chat(Text.literal(sb.toString())
+                            .formatted(Formatting.WHITE)
+                            .styled(style -> {
+                                HoverEvent hoverEvent = new HoverEvent.ShowText(Text.literal(coordinates));
+                                return style.withHoverEvent(hoverEvent);
+                            }));
+                }
+            };
+            blockEntities.forEach(notifySign);
+        }
     }
 
     public void onEntitySpawn(Event<EntitySpawnS2CPacket> packetEvent) {
