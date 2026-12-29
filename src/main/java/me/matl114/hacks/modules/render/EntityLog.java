@@ -203,14 +203,13 @@ public class EntityLog extends BaseModule {
                     for (var line : frontTextSnapshot.getMessages(filtered)) {
                         String lineText = ChatUtils.textToString(line);
                         if (!lineText.isBlank()) {
-                            sb.append(line);
-                            sb.append(" ");
+                            sb.append(lineText).append(" ");
                             empty = false;
                         }
                     }
 
                     if (empty) {
-                        sb.append(("<empty>"));
+                        return;
                     }
 
                     BlockPos signPosition = sign.getPos();
