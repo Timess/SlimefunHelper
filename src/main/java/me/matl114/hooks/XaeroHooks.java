@@ -10,6 +10,8 @@ import me.matl114.hooks.impl.xaerowaypoints.XaeroWaypointFactoryImpl;
 import me.matl114.hooks.interfaces.xaeroplus.IMapDrawFactory;
 import me.matl114.hooks.interfaces.xaerowaypoints.IXWaypointFactory;
 import me.matl114.hooks.interfaces.xaeroworldmap.MapClickContext;
+import me.matl114.hooks.interfaces.xaeroworldmap.MapRegion;
+import me.matl114.hooks.interfaces.xaeroworldmap.MapRegionClickContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.util.math.BlockPos;
@@ -35,6 +37,12 @@ public class XaeroHooks implements IHooks {
     @Broadcast
     @ExtraArgs({RegistryKey.class, BlockPos.class})
     private static final EventChannel<ArrayList<MapClickContext>> worldMapRightClickOption = new EventChannel<>();
+
+    /** Adds world map right click entries for the chunks selected by dragging with the right button. */
+    @Getter
+    @Broadcast
+    @ExtraArgs({RegistryKey.class, MapRegion.class})
+    private static final EventChannel<ArrayList<MapRegionClickContext>> worldMapRightClickRegion = new EventChannel<>();
 
     public XaeroHooks() {
         try {

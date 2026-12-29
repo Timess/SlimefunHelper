@@ -4,13 +4,13 @@ import me.matl114.events.Listener;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.modules.combat.CombatExtra;
+import me.matl114.hacks.modules.combat.TargetSelector;
 import me.matl114.hacks.utils.InteractUtils;
 import me.matl114.managers.Configs;
 import me.matl114.managers.config.FlagRef;
 import me.matl114.managers.config.IntRef;
 import me.matl114.managers.config.KeyBindRef;
 import me.matl114.managers.input.MultiKeyBind;
-import me.matl114.utils.MathUtils;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.ItemSteerable;
 import net.minecraft.entity.RideableInventory;
@@ -51,7 +51,11 @@ public class AutoRide extends BaseModule {
                 cd1 = 0;
                 double reach = CombatExtra.INSTANCE.getAttackRange();
                 Box box = mc.player.getBoundingBox().expand(reach + 3, reach + 3, reach + 3);
-                var entites = mc.world.getOtherEntities(mc.player, box, this::isRideable);
+                var entites = mc.world.getOtherEntities(
+                        mc.player,
+                        box,
+                        (entity) -> isRideable(entity)
+                                && TargetSelector.INSTANCE.isWithinAttackRange(mc.player.getPos(), entity, reach));
                 Entity selected = null;
                 for (var re : entites) {
                     if (re == lastEntity) {
@@ -60,9 +64,7 @@ public class AutoRide extends BaseModule {
                 }
                 if (selected == null) {
                     for (var re : entites) {
-                        if (re.getBoundingBox().squaredMagnitude(mc.player.getEyePos()) < MathUtils.s2(reach)) {
-                            selected = re;
-                        }
+                        selected = re;
                     }
                 }
                 lastEntity = selected;

@@ -49,7 +49,6 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.PositionInterpolator;
 import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.mob.Angerable;
 import net.minecraft.entity.mob.EndermanEntity;
@@ -395,7 +394,7 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
         if (grimInterpolateBox.get() && entity instanceof LivingEntity) {
             return CombatExtra.INSTANCE.getTracker(entity).getInteractBox(entity);
         }
-        return entity.getBoundingBox();
+        return CombatExtra.INSTANCE.getTracker(entity).getCurrentBox(entity);
     }
 
     public Box getEffectiveBox(Entity entity, int ticksLater) {
@@ -407,27 +406,10 @@ public class TargetSelector extends BaseModule implements RayCastCalculator<Enti
                     .getTracker(entity)
                     .getNextInterpolatedBox(entity, ticksLater, CombatExtra.INSTANCE.maySkipInterpolationTick());
         }
-        return grimInterpolateBox.get() ? entity.getBoundingBox() : getVanillaInterpolatedBox(entity, ticksLater);
-    }
-
-    private Box getVanillaInterpolatedBox(Entity entity, int ticksLater) {
-        PositionInterpolator interpolator = entity.getInterpolator();
-        if (interpolator == null || !interpolator.isInterpolating()) return entity.getBoundingBox();
-
-        int remaining = interpolator.data.step;
-        Vec3d pos = entity.getPos();
-        Vec3d target = interpolator.getLerpedPos();
-        Vec3d lastPos = interpolator.lastPos;
-        if (lastPos != null) {
-            Vec3d delta = pos.subtract(lastPos);
-            if (entity.getEntityWorld().isSpaceEmpty(entity, entity.dimensions.getBoxAt(target.add(delta)))) {
-                target = target.add(delta);
-            }
-        }
-        for (int i = 0; i < ticksLater && remaining > 0; i++, remaining--) {
-            pos = pos.add(target.subtract(pos).multiply(1.0 / remaining));
-        }
-        return entity.getBoundingBox().offset(pos.subtract(entity.getPos()));
+        CombatExtra.LivingPositionTracker tracker = CombatExtra.INSTANCE.getTracker(entity);
+        return grimInterpolateBox.get()
+                ? tracker.getCurrentBox(entity)
+                : tracker.getVanillaInterpolatedBox(entity, ticksLater);
     }
 
     public Stream<Vec3d> getPotentialEyeHeights(Vec3d pos) {

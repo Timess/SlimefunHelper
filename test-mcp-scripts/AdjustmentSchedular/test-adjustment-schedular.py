@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Test flow: Drive a standalone AdjustmentSchedular through terrain cases (step, slab slope, stairs, pit edge,
-#            wall detour, narrow gap, cage, ice, low ceiling) and check 0.1-block arrival / UNREACHABLE.
+#            wall detour, narrow gap, cage, ice, low ceiling, blocks lower than a full one sunk into the floor)
+#            and check 0.1-block arrival / UNREACHABLE, and that the walk does not stall on the way.
 #   Setup: Fabric dev client with controller-mcp + JsRunner in run/mods, enableExecuteJs=true in
 #          run/config/controller-mcp.json, a local world with cheats (default save "adjust-test").
 #          The script joins the world if needed, moves the player to the overworld test area
@@ -10,8 +11,12 @@
 #          2. Per case: clear the area, build the terrain with /fill, teleport, set the target, poll
 #             status/position every 0.25 s until the expected status holds for 4 polls or time runs out.
 #   Pass: Every case reaches its expected status; ARRIVED cases end within 0.1 block (xz) of the target.
+#         Cases with a stall limit also fail when the player gets no closer to the target for more ticks than that
+#         (stallTicks, counted every tick while still more than 0.5 block away).
 #         maxPlanMicros reports the slowest LocalPathPlanner search seen in the case (0 = straight walk).
-# Usage: python test-adjustment-schedular.py [--world NAME] [case ...]
+# Usage: python test-adjustment-schedular.py [--world NAME] [--freecam] [case ...]
+#        --freecam runs the cases with the Freecam module on (module inputs must still move the player) and adds the
+#        check that held movement keys move only the camera, not the player.
 #        CONTROLLER_MCP_URL overrides the endpoint (default http://127.0.0.1:25596/mcp; read the real port
 #        from "MCP server ready at ..." in the runClient log).
 
@@ -24,7 +29,7 @@ import time
 import urllib.request
 
 URL = os.environ.get("CONTROLLER_MCP_URL", "http://127.0.0.1:25596/mcp")
-SESSION = "sfh-test-adjustment-schedular"
+SESSION = "sfh-test-adjustment-schedular-2"
 OX, OZ = 1000, 1000  # world origin of the test area
 Y0 = 150  # platform block layer; the player stands at y = 151
 
@@ -99,7 +104,8 @@ def wait_for_player(client, seconds=120):
 SETUP_JS = r"""
 if (typeof sfhAdj === 'undefined') {
   var AS = Java.type('me.matl114.hacks.utils.move.AdjustmentSchedular');
-  sfhAdj = { sched: new AS(), target: null, active: false, maxNanos: 0, lastNanos: -1 };
+  sfhAdj = { sched: new AS(), target: null, active: false, maxNanos: 0, lastNanos: -1,
+             best: Infinity, stall: 0, maxStall: 0 };
   sfhAdj.sched.adjustRange(6).availableRange(0.05).center(function () { return sfhAdj.target; });
   var field = sfhAdj.sched.getClass().getDeclaredField('planner');
   field.setAccessible(true);
@@ -116,6 +122,16 @@ if (!sfhAdj.registered) {
       sfhAdj.lastNanos = n;
       if (n > sfhAdj.maxNanos) sfhAdj.maxNanos = n;
     }
+    // Ticks in a row without getting closer. The best distance is compared, not the movement: a player hovering
+    // around a waypoint moves all the time. The last 0.5 block is left out, fine alignment is slow by design.
+    var dist = Math.hypot(mc.player.getX() - sfhAdj.target.x, mc.player.getZ() - sfhAdj.target.z);
+    if (dist < sfhAdj.best - 0.05) {
+      sfhAdj.best = dist;
+      sfhAdj.stall = 0;
+    } else if (dist > 0.5) {
+      sfhAdj.stall++;
+      if (sfhAdj.stall > sfhAdj.maxStall) sfhAdj.maxStall = sfhAdj.stall;
+    }
     return true;
   });
   sfhAdj.registered = true;
@@ -127,6 +143,9 @@ START_JS = r"""
 var Vec3d = Java.type('net.minecraft.util.math.Vec3d');
 sfhAdj.sched.reset();
 sfhAdj.maxNanos = 0;
+sfhAdj.best = Infinity;
+sfhAdj.stall = 0;
+sfhAdj.maxStall = 0;
 sfhAdj.lastNanos = sfhAdj.planner.lastPlanNanos();
 sfhAdj.target = new Vec3d(%f, %f, %f);
 sfhAdj.active = true;
@@ -138,8 +157,17 @@ STOP_JS = "if (typeof sfhAdj !== 'undefined') { sfhAdj.active = false; sfhAdj.ta
 STATE_JS = r"""
 var p = mc.player; var t = sfhAdj.target;
 ({x: p.getX(), y: p.getY(), z: p.getZ(), status: String(sfhAdj.sched.status()), maxNanos: sfhAdj.maxNanos,
+  maxStall: sfhAdj.maxStall,
   dx: t == null ? null : p.getX() - t.x, dz: t == null ? null : p.getZ() - t.z,
   dy: t == null ? null : p.getY() - t.y});
+"""
+
+
+FREECAM_JS = "Java.type('me.matl114.hacks.RenderTasks').getFreecam().enable.set(%s); true;"
+
+FREECAM_POS_JS = r"""
+var c = mc.getCameraEntity(); var p = mc.player;
+({detached: c != p, cx: c.getX(), cz: c.getZ(), px: p.getX(), py: p.getY(), pz: p.getZ()});
 """
 
 
@@ -163,15 +191,15 @@ class World:
         self.client.cmd(f"tp @s {OX + x} {y} {OZ + z} 0 0")
 
 
-# Each case: name -> (builder(world), start (x, y, z), target (x, y, z), expected status, seconds, floor, check)
+# Each case: name -> (builder(world), start (x, y, z), target (x, y, z), expected status, seconds, floor, check, max_stall)
 # check(state) -> bool replaces the default pass rule (expected status, ARRIVED within 0.1 xz) when given; state has
-# x, y, z relative to the test origin.
+# x, y, z relative to the test origin. max_stall: most ticks in a row without getting closer, None = not checked.
 CASES = {}
 
 
-def case(name, start, target, expect="ARRIVED", seconds=10, floor="stone", check=None):
+def case(name, start, target, expect="ARRIVED", seconds=10, floor="stone", check=None, max_stall=None):
     def decorator(builder):
-        CASES[name] = (builder, start, target, expect, seconds, floor, check)
+        CASES[name] = (builder, start, target, expect, seconds, floor, check, max_stall)
         return builder
 
     return decorator
@@ -291,6 +319,74 @@ def _step_down_edge_start(w):
     _step_block(w)
 
 
+# Blocks lower than a full one sunk into the floor (layer Y0): the player stands on them at y = 150.875 (ender chest),
+# so its block position is the block itself (y = 150), while LocalPathPlanner puts the standing node of any floor
+# higher than half a block on top of it (y = 151). AdjustmentSchedular has to use the planner's cell; with the block
+# position a step onto such a block only ended by its 30 tick timeout, and a target on it never counted as reached.
+# Normal walking gets 0.05 block closer every 1-2 ticks; the limit leaves room for starting and for the small step.
+STALL_LIMIT = 12
+
+
+@case("floor_cross_control", (0.5, 151, 0.5), (4.5, 151, 0.5), max_stall=STALL_LIMIT)
+def _floor_cross_control(w):
+    # Same walk on plain stone: must pass, otherwise the stall limit is wrong and not the scheduler.
+    pass
+
+
+@case("sunken_chest_cross", (0.5, 151, 0.5), (4.5, 151, 0.5), max_stall=STALL_LIMIT)
+def _sunken_chest_cross(w):
+    # A whole row, so that there is no way around it.
+    w.fill(2, Y0, -8, 2, Y0, 8, "ender_chest")
+
+
+@case("sunken_chest_single", (0.5, 151, 0.5), (4.5, 151, 0.5), max_stall=STALL_LIMIT)
+def _sunken_chest_single(w):
+    # The reported situation: one ender chest in the floor, on the straight line to the target.
+    w.fill(2, Y0, 0, 2, Y0, 0, "ender_chest")
+
+
+@case("sunken_chest_row", (0.5, 151, 0.5), (5.5, 151, 0.5), max_stall=STALL_LIMIT)
+def _sunken_chest_row(w):
+    # Three in a row: walking from one to the next, with the 1/8 block gap between them.
+    w.fill(2, Y0, -8, 4, Y0, 8, "ender_chest")
+
+
+@case("sunken_chest_leave", (2.5, 150.875, 0.5), (4.5, 151, 0.5), max_stall=STALL_LIMIT)
+def _sunken_chest_leave(w):
+    # Starts on the chest: only the step up out of it.
+    w.fill(2, Y0, -8, 2, Y0, 8, "ender_chest")
+
+
+@case("sunken_chest_stop", (0.5, 151, 0.5), (2.5, 150.875, 0.5), seconds=6)
+def _sunken_chest_stop(w):
+    # Target on the chest, given as its real surface: has to end as ARRIVED instead of staying MOVING.
+    w.fill(2, Y0, -8, 2, Y0, 8, "ender_chest")
+
+
+@case("sunken_chest_stop_block_pos", (0.5, 151, 0.5), (2.5, 151, 0.5), seconds=6)
+def _sunken_chest_stop_block_pos(w):
+    # Same, given as the bottom centre of the block above, like most callers do.
+    w.fill(2, Y0, -8, 2, Y0, 8, "ender_chest")
+
+
+@case("sunken_dirt_path_cross", (0.5, 151, 0.5), (4.5, 151, 0.5), max_stall=STALL_LIMIT)
+def _sunken_dirt_path_cross(w):
+    # 0.9375 high and full width: shows whether the height alone is enough, without the chest's narrower shape.
+    w.fill(2, Y0, -8, 2, Y0, 8, "dirt_path")
+
+
+@case("sunken_enchanting_table_cross", (0.5, 151, 0.5), (4.5, 151, 0.5), max_stall=STALL_LIMIT)
+def _sunken_enchanting_table_cross(w):
+    # 0.75 high and full width.
+    w.fill(2, Y0, -8, 2, Y0, 8, "enchanting_table")
+
+
+@case("raised_slab_stop", (0.5, 151, 0.5), (2.5, 151.5, 0.5), seconds=6)
+def _raised_slab_stop(w):
+    # Exactly half a block high: here the standing node is the slab's own cell (y = 151), not the one above.
+    w.fill(2, 151, -8, 2, 151, 8, "stone_slab[type=bottom]")
+
+
 # ---------------------------------------------------------------- runner
 def prepare(client: Mcp, world_name: str):
     connection = client.call("connection", {})
@@ -305,13 +401,37 @@ def prepare(client: Mcp, world_name: str):
     client.js(SETUP_JS)
 
 
-def run_case(client: Mcp, world: World, name: str):
-    builder, start, target, expect, seconds, floor, check = CASES[name]
+def run_freecam_keys(client: Mcp, world: World):
+    """Hold W (and jump) in freecam without a scheduler target: the camera moves, the player stays."""
+    client.js(STOP_JS)
+    world.base()
+    world.tp(0.5, 151, 0.5)
+    time.sleep(1.0)
+    client.js(FREECAM_JS % "true")
+    time.sleep(0.5)
+    before = client.js(FREECAM_POS_JS)
+    client.call("input", {"forward": True, "jump": True, "durationMillis": 1000})
+    time.sleep(1.5)
+    after = client.js(FREECAM_POS_JS)
+    client.js(FREECAM_JS % "false")
+    body = max(abs(after[k] - before[k]) for k in ("px", "py", "pz"))
+    camera = max(abs(after[k] - before[k]) for k in ("cx", "cz"))
+    return {"case": "freecam_keys", "ok": before["detached"] and body < 0.01 and camera > 1,
+            "playerMoved": round(body, 3), "cameraMoved": round(camera, 3)}
+
+
+def run_case(client: Mcp, world: World, name: str, freecam: bool = False):
+    builder, start, target, expect, seconds, floor, check, max_stall = CASES[name]
     client.js(STOP_JS)
     world.base(floor)
     builder(world)
     world.tp(*start)
     time.sleep(1.0)
+    if freecam:
+        client.js(FREECAM_JS % "true")
+        time.sleep(0.3)
+        if not client.js(FREECAM_POS_JS)["detached"]:
+            raise RuntimeError("Freecam did not take over the camera")
     client.js(START_JS % (OX + target[0], target[1], OZ + target[2]))
     began = time.time()
     state = None
@@ -329,12 +449,17 @@ def run_case(client: Mcp, world: World, name: str):
         if settled >= 4:
             break
     client.js(STOP_JS)
+    if freecam:
+        client.js(FREECAM_JS % "false")
     error = max(abs(state["dx"]), abs(state["dz"])) if state and state.get("dx") is not None else None
     if check is not None:
         ok = bool(state and check({"x": state["x"] - OX, "y": state["y"], "z": state["z"] - OZ}))
     else:
         ok = bool(state and state["status"] == expect and (expect != "ARRIVED" or (error is not None and error < 0.1)))
-    return {"case": name, "ok": ok, "status": state and state["status"],
+    stall = state and state["maxStall"]
+    if max_stall is not None:
+        ok = ok and stall <= max_stall
+    return {"case": name, "ok": ok, "stallTicks": stall, "maxStall": max_stall, "status": state and state["status"],
             "xzErr": None if error is None else round(error, 3), "dy": state and round(state["dy"], 3),
             "maxPlanMicros": state and round(state["maxNanos"] / 1000, 1),
             "secs": round(time.time() - began, 1), "trace": trace[::4]}
@@ -345,6 +470,7 @@ def main():
     parser.add_argument("--world", default="adjust-test", help="local save to join when not in a world")
     parser.add_argument("--available-range", type=float, default=0.05,
                         help="AdjustmentSchedular availableRange setter value (default: 0.05)")
+    parser.add_argument("--freecam", action="store_true", help="run the cases with Freecam on")
     parser.add_argument("cases", nargs="*", help=f"cases to run (default all): {', '.join(CASES)}")
     args = parser.parse_args()
     unknown = [n for n in args.cases if n not in CASES]
@@ -356,7 +482,9 @@ def main():
     prepare(client, args.world)
     client.js(f"sfhAdj.sched.availableRange({args.available_range}); true;")
     world = World(client)
-    results = [run_case(client, world, name) for name in (args.cases or list(CASES))]
+    results = [run_case(client, world, name, args.freecam) for name in (args.cases or list(CASES))]
+    if args.freecam:
+        results.append(run_freecam_keys(client, world))
     for result in results:
         print(json.dumps(result, ensure_ascii=False))
     passed = sum(r["ok"] for r in results)

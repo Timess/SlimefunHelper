@@ -1,10 +1,13 @@
 package me.matl114.hacks.modules.survival;
 
 import java.util.*;
+import java.util.function.Consumer;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.RenderListener;
 import me.matl114.events.impl.Render3D;
+import me.matl114.gui.basic.DrawableWidget;
+import me.matl114.gui.interfaces.ElementFactory;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.modules.interact.Interact;
@@ -88,6 +91,13 @@ public class AutoFarm extends BaseModule {
     private BlockPos lastReplantAttemptPos;
     private boolean lastReplantAttemptFailed;
     private int lastActionTick = Integer.MIN_VALUE;
+
+    @Override
+    public void addCustomWidgets(
+            Consumer<DrawableWidget> acceptor, int dx, int dy, int dblank, ElementFactory factory) {
+        super.addCustomWidgets(acceptor, dx, dy, dblank, factory);
+        acceptor.accept(factory.createTitle("widget.interact.interact-block.use-argument", 0, dblank, dx, dy));
+    }
 
     @Override
     public void registerAll() {

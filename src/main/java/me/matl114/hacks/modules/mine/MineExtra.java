@@ -818,7 +818,7 @@ public class MineExtra extends BaseModule {
         }
     }
 
-    boolean isCurrentMiningPos(BlockPos pos) {
+    public boolean isCurrentMiningPos(BlockPos pos) {
         return mc.interactionManager != null
                 && Objects.equals(
                         PlayerInteractionAccess.of(mc.interactionManager).getCurrentMiningPos(), pos);
@@ -856,6 +856,12 @@ public class MineExtra extends BaseModule {
 
     private static BlockState getObservedState(PlayerActionC2SPacket packet) {
         return getObservedState(packet.getPos(), packet.getSequence());
+    }
+
+    /** START 包是否会瞬间破坏方块：这种情况不会再有 STOP 包。使用发包预测之前的方块状态。 */
+    public static boolean isInstantBreak(PlayerActionC2SPacket packet) {
+        BlockState state = getObservedState(packet);
+        return !state.isAir() && WorldUtils.calcBlockBreakingDelta(state, mc.world, packet.getPos()) >= 1.0F;
     }
 
     private static BlockState getObservedState(BlockPos pos, int sequence) {

@@ -26,6 +26,6 @@
 
 - **`LitematicaHooks`**：提供投影世界访问（`getSchematicWorld()`）、EasyPlace 点击计算（`getEasyPlaceClickedPosition(...)`）、`isEasyPlaceEnabled()` 与 `isPositionWithinRange(pos)`。
 - **`MeteorHooks`**：提供 Meteor 好友判定 `isFriend(playerName)`。
-- **`XaeroHooks`**：聚合 XaeroWorldMap / XaeroMinimap / XaeroPlus（`isXaeroWorldMapEnable()`、`isXaeroMiniMapEnable()`、`isXaeroPlusEnable()`、`getMapDrawFactory()`、`getWaypointFactory()` 及地图右键菜单事件 `worldMapRightClickOption`）。
+- **`XaeroHooks`**：聚合 XaeroWorldMap / XaeroMinimap / XaeroPlus（`isXaeroWorldMapEnable()`、`isXaeroMiniMapEnable()`、`isXaeroPlusEnable()`、`getMapDrawFactory()`、`getWaypointFactory()` 及地图右键菜单事件 `worldMapRightClickOption`、右键拖动选区菜单事件 `worldMapRightClickRegion`）。
 - **`IMBlockerHooks`**：提供输入法状态切换联动（`setPreferredState(boolean)`、`setEnglishState(boolean)`）。
 - **`hooks/mixin/*`**：存放对 Baritone、Meteor、Sodium（Xray 渲染适配）、ViaVersion 与 Xaero 的定向 Mixin 补丁。

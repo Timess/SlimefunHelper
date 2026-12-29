@@ -221,7 +221,7 @@ public class ElytraFlight extends BaseModule implements LegalMovementManager.Mov
                     && takeOffOptimize.get().isPresent()
                     && holdJump.canRun(takeOffOptimize.get().getValue())) {
                 if (!mc.player.isOnGround()) {
-                    ElytraExtra.INSTANCE.checkStartFallFlying();
+                    ElytraExtra.INSTANCE.checkStartFallFlying(false, true);
                 }
             }
             if (player.isFallFlying()) {

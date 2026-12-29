@@ -23,7 +23,10 @@ import me.matl114.managers.input.KeyCode;
 import me.matl114.managers.input.MultiKeyBind;
 import me.matl114.utils.MathUtils;
 import me.matl114.utils.collections.FPoint;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.input.Input;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.option.KeyBinding;
 import net.minecraft.entity.Entity;
 import net.minecraft.network.packet.c2s.play.PlayerInteractEntityC2SPacket;
 import net.minecraft.util.math.Vec3d;
@@ -61,7 +64,9 @@ public class Freecam extends BaseModule implements LegalMovementManager.Movement
         MovementManager.registerMovementPipeline(this);
         registerListener(Listener.getPlayerRespawnPoint(), this::onWorldSwitch);
         registerListener(Listener.getTeleportationConfirm(), this::onPosResync);
-        registerListener(Listener.getPostTick(), this::onTick);
+        registerListener(Listener.getPreTick(), this::onPreTick, Integer.MIN_VALUE);
+        registerListener(Listener.getPostTick(), this::onPostTick, Integer.MAX_VALUE);
+        registerListener(Listener.getPlayerKeyboardInputTick(), this::onKeyboardInputTick);
         registerListener(
                 Listener.getPacketPoint().getChannel(PlayerInteractEntityC2SPacket.class),
                 this::onStopInteractWithSelf);
@@ -123,12 +128,6 @@ public class Freecam extends BaseModule implements LegalMovementManager.Movement
         displayEntity = null;
     }
 
-    public void onTick() {
-        if (checkNull() || camera == null) return;
-        // nop
-        // mc.world.tickEntity(camera);
-    }
-
     public void onPosResync(Event<Teleportation> resync) {
         if (camera == null) return;
         Teleportation info = resync.context();
@@ -170,34 +169,82 @@ public class Freecam extends BaseModule implements LegalMovementManager.Movement
         }
     }
 
-    PlayerInputUtils.Input cachedInput;
+    // the user's keys; all but sprint are taken out of the options from the pre tick to the end of the post tick
+    private PlayerInputUtils.Input cachedInput;
+    private Screen screenWhenConsumed;
 
-    @Override
-    public void applyPreTickModify(Event<LegalMovementManager> movementManagerEvent) {
-        if (camera == null) return;
-        ClientPlayerEntity player = movementManagerEvent.context.playerStatus.entity;
-        PlayerInputUtils.Input i0 = PlayerInputUtils.of(mc.options);
-        cachedInput = i0;
-        Vec3d movement = new Vec3d(i0.sidewaysSpeed(), i0.upwardSpeed(), i0.forwardSpeed());
-        Vec3d vec3d = EntityUtils.movementInputToVelocity(movement, (float) currentSpeed, camera.getYaw());
-        camera.setVelocity(vec3d);
-        // reset player input, keep sneak for interacting
-        // apply sneak
-        PlayerInputUtils.EMPTY.applyInput(mc.options);
-        player.setSneaking(i0.sneak());
+    /**
+     * Before every other handler of the tick: takes WASD, jump and sneak out of the options, so that no module that reads
+     * them (ElytraFlight, Flight, ...) moves the player with the keys meant for the camera. Sprint is left alone, sneak
+     * is given back in {@link #onKeyboardInputTick}.
+     */
+    public void onPreTick() {
+        cachedInput = null;
+        if (checkNull() || camera == null) return;
+        screenWhenConsumed = mc.currentScreen;
+        consumeKeys();
+    }
+
+    private void consumeKeys() {
+        PlayerInputUtils.Input keys = PlayerInputUtils.of(mc.options);
+        cachedInput = cachedInput == null ? keys : merge(cachedInput, keys);
+        setKeys(PlayerInputUtils.EMPTY);
+    }
+
+    /**
+     * After every other handler of the tick. A key that is held down sends no further press event, so its state has to
+     * be put back; not when a screen has been opened in this tick, which releases all keys.
+     */
+    public void onPostTick() {
+        PlayerInputUtils.Input keys = cachedInput;
+        cachedInput = null;
+        if (keys == null || mc.currentScreen != null && mc.currentScreen != screenWhenConsumed) return;
+        setKeys(merge(keys, PlayerInputUtils.of(mc.options)));
+    }
+
+    /** The keys of {@code a} and {@code b} together; sprint is the current one. */
+    private static PlayerInputUtils.Input merge(PlayerInputUtils.Input a, PlayerInputUtils.Input b) {
+        return new PlayerInputUtils.Input(
+                a.forward() || b.forward(),
+                a.backward() || b.backward(),
+                a.left() || b.left(),
+                a.right() || b.right(),
+                a.jump() || b.jump(),
+                a.sneak() || b.sneak(),
+                b.sprint());
+    }
+
+    /** Sets all keys but sprint. */
+    private void setKeys(PlayerInputUtils.Input keys) {
+        mc.options.forwardKey.setPressed(keys.forward());
+        mc.options.backKey.setPressed(keys.backward());
+        mc.options.leftKey.setPressed(keys.left());
+        mc.options.rightKey.setPressed(keys.right());
+        mc.options.jumpKey.setPressed(keys.jump());
+        // in toggle mode setPressed(false) does nothing and setPressed(true) flips the state
+        KeyBinding sneak = mc.options.sneakKey;
+        if (sneak.isPressed() != keys.sneak()) sneak.setPressed(keys.sneak());
+        if (sneak.isPressed() != keys.sneak()) sneak.setPressed(true);
+    }
+
+    /** Gives sneak back to the player, before the inputs of PlayerInputManager are applied on top. */
+    public void onKeyboardInputTick(Event<Input> event) {
+        if (cachedInput == null || !cachedInput.sneak()) return;
+        PlayerInputUtils.of(event.context()).sneak(true).applyInput(event.context());
     }
 
     @Override
-    public void applyAfterInputTick(Event<LegalMovementManager> movementManagerEvent) {
-        if (cachedInput != null) {
-            cachedInput.applyInput(mc.options);
-            // apply sneak and sprint to player
-            PlayerInputUtils.EMPTY
-                    .withSneak(cachedInput.sneak())
-                    .sprint(cachedInput.sprint())
-                    .applyInput(mc.player);
-            cachedInput = null;
-        }
+    public void applyPreTickModify(Event<LegalMovementManager> movementManagerEvent) {
+        if (camera == null || cachedInput == null) return;
+        // closing a screen reads the keys again, possibly since the pre tick
+        consumeKeys();
+        ClientPlayerEntity player = movementManagerEvent.context.playerStatus.entity;
+        PlayerInputUtils.Input i0 = cachedInput;
+        Vec3d movement = new Vec3d(i0.sidewaysSpeed(), i0.upwardSpeed(), i0.forwardSpeed());
+        Vec3d vec3d = EntityUtils.movementInputToVelocity(movement, (float) currentSpeed, camera.getYaw());
+        camera.setVelocity(vec3d);
+        // keep sneak for interacting
+        player.setSneaking(i0.sneak());
     }
 
     @Override

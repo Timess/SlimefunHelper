@@ -8,7 +8,6 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import me.matl114.SlimefunHelper;
-import me.matl114.events.RenderListener;
 import me.matl114.gui.basic.DrawableWidget;
 import me.matl114.gui.interfaces.ElementFactory;
 import me.matl114.hacks.api.BaseModule;
@@ -39,8 +38,6 @@ import org.slf4j.LoggerFactory;
 public class CustomResources extends BaseModule {
     private static final Logger LOGGER = LoggerFactory.getLogger(CustomResources.class);
     private static final Set<Identifier> LOGGED_PRELOADS = ConcurrentHashMap.newKeySet();
-    private static final Set<Identifier> LOGGED_FAILURES = ConcurrentHashMap.newKeySet();
-    private static final Set<Identifier> LOGGED_MISSING = ConcurrentHashMap.newKeySet();
 
     // Set this when the separate resource repository is created.
     private static final String GITHUB_REPOSITORY_URL = "";
@@ -55,7 +52,6 @@ public class CustomResources extends BaseModule {
     @Override
     public void registerAll() {
         super.registerAll();
-        registerListener(RenderListener.getSoundApply(), this::onSoundManagerReload);
         registerAsSubCommand("assets", AssetsCommand::new);
     }
 
@@ -78,7 +74,7 @@ public class CustomResources extends BaseModule {
         acceptor.accept(factory.createFileTree(assetsDirectory.toFile(), 0, dblank, dx, 240));
     }
 
-    /** Preloads any resource the active Minecraft sound loader can decode. */
+    /** Preloads any resource the active Minecraft sound loader can decode. A missing one is ignored silently. */
     public static boolean preloadSound(AssetPath asset) {
         return preloadSound(asset, null);
     }
@@ -89,12 +85,7 @@ public class CustomResources extends BaseModule {
         Identifier fileId = asset.id();
         MinecraftClient client = MinecraftClient.getInstance();
         var resource = client.getResourceManager().getResource(fileId);
-        if (resource.isEmpty()) {
-            if (LOGGED_MISSING.add(fileId)) {
-                LOGGER.warn("Audio resource {} is not present in the active resource manager", fileId);
-            }
-            return false;
-        }
+        if (resource.isEmpty()) return false;
 
         SoundManager soundManager = client.getSoundManager();
         soundManager.soundResources.put(fileId, resource.get());
@@ -108,9 +99,7 @@ public class CustomResources extends BaseModule {
             }
 
             Throwable cause = unwrap(error);
-            if (LOGGED_FAILURES.add(fileId)) {
-                LOGGER.warn("Unable to decode audio resource {} (unsupported or invalid audio format)", fileId, cause);
-            }
+            LOGGER.warn("Unable to decode audio resource {} (unsupported or invalid audio format)", fileId, cause);
             if (onLoadFailure != null) {
                 client.execute(() -> onLoadFailure.accept(cause));
             }
@@ -139,12 +128,7 @@ public class CustomResources extends BaseModule {
         if (asset == null || asset.isEmpty()) return null;
         MinecraftClient client = MinecraftClient.getInstance();
         var resource = client.getResourceManager().getResource(asset.id());
-        if (resource.isEmpty()) {
-            if (LOGGED_MISSING.add(asset.id())) {
-                LOGGER.warn("Audio resource {} is not present in the active resource manager", asset.id());
-            }
-            return null;
-        }
+        if (resource.isEmpty()) return null;
 
         client.getSoundManager().soundResources.put(asset.id(), resource.get());
         AssetSoundInstance sound = new AssetSoundInstance(asset.id(), true, true);
@@ -182,12 +166,6 @@ public class CustomResources extends BaseModule {
         var soundSystem = soundManager.soundSystem;
         var source = soundSystem.sources.get(sound);
         if (source != null) source.run(Source::resume);
-    }
-
-    public void onSoundManagerReload() {
-        LOGGED_PRELOADS.clear();
-        LOGGED_FAILURES.clear();
-        LOGGED_MISSING.clear();
     }
 
     private void playSoundCommand(String input) {

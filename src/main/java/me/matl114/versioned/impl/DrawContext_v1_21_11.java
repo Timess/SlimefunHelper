@@ -567,9 +567,13 @@ public class DrawContext_v1_21_11 implements VDrawContext {
             int maxDepth = maxLayerDepthByContext.getOrDefault(drawContext, 0);
             pushLayer(maxDepth + 1 - getCurrentDepthLevel());
             try {
-                var context = pushMatrix();
+                // point1 is already in screen space. pushMatrix() would apply the matrix captured by matrixStack
+                // again, e.g. the shrink of GenericScreen
+                var matrices = drawContext.getMatrices();
+                matrices.pushMatrix();
+                matrices.identity();
                 try {
-                    context.drawTooltipImmediately(
+                    drawContext.drawTooltipImmediately(
                             textRenderer,
                             list,
                             (int) point1.x,
@@ -577,7 +581,7 @@ public class DrawContext_v1_21_11 implements VDrawContext {
                             HoveredTooltipPositioner.INSTANCE,
                             null);
                 } finally {
-                    popMatrix();
+                    matrices.popMatrix();
                 }
             } finally {
                 popLayer();

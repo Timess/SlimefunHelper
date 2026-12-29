@@ -7,6 +7,7 @@ import me.matl114.hacks.api.BaseModule;
 import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.modules.interact.InteractExtra;
 import me.matl114.hacks.modules.inv.InvExtra;
+import me.matl114.hacks.modules.move.PlayerStateManager;
 import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.InteractUtils;
 import me.matl114.hacks.utils.config.AnimationOption;
@@ -214,6 +215,9 @@ public class AutoTrap extends BaseModule {
                     return;
                 }
                 for (PlayerEntity target : targets) {
+                    if (!PlayerStateManager.INSTANCE.canSendInteractPacket()) {
+                        break;
+                    }
                     Vec3d predictedPos =
                             PositionPredict.INSTANCE.attackPredictArgument.get().predict(target);
                     interactions += tryAutoCrawl(predictedPos);
@@ -347,6 +351,9 @@ public class AutoTrap extends BaseModule {
         int placed = 0;
         Runnable callback = null;
         for (BlockPos pos : ordered) {
+            if (!PlayerStateManager.INSTANCE.canSendInteractPacket()) {
+                break;
+            }
             BlockState state = mc.world.getBlockState(pos);
             if (!state.isAir() && !state.isLiquid() && !state.isReplaceable()) {
                 continue;

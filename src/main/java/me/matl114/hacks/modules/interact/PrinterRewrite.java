@@ -18,6 +18,7 @@ import me.matl114.hacks.api.ModulePath;
 import me.matl114.hacks.modules.inv.InvExtra;
 import me.matl114.hacks.modules.mine.QueueMine;
 import me.matl114.hacks.modules.move.PlayerInputManager;
+import me.matl114.hacks.modules.move.PlayerStateManager;
 import me.matl114.hacks.modules.task.DisablerManager;
 import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.InteractUtils;
@@ -219,7 +220,7 @@ public class PrinterRewrite extends BaseModule {
     }
 
     public void onPreInputEvent() {
-        if (++countDown >= delay.get()) {
+        if (++countDown >= delay.get() && PlayerStateManager.INSTANCE.canSendInteractPacket()) {
             countDown = 0;
         } else {
             return;
@@ -237,6 +238,9 @@ public class PrinterRewrite extends BaseModule {
                     : 1;
             int placeCount = 0;
             for (var offset : blocksSeq) {
+                if (!PlayerStateManager.INSTANCE.canSendInteractPacket()) {
+                    break;
+                }
                 BlockPos checkPos = posCenter.add(offset);
                 if (LitematicaHooks.getInstance().isPositionWithinRange(checkPos)) {
                     BlockState state = litematicaWorld.getBlockState(checkPos);

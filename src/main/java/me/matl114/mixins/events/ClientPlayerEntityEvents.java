@@ -9,6 +9,7 @@ import me.matl114.accessors.access.PlayerMoveC2SPacketAccess;
 import me.matl114.accessors.events.ClientPlayerEntityAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
+import me.matl114.events.impl.ItemSlowDown;
 import me.matl114.hacks.utils.PlayerInputUtils;
 import me.matl114.hacks.utils.entity.LegalMovementManager;
 import me.matl114.managers.Tasks;
@@ -82,6 +83,15 @@ public abstract class ClientPlayerEntityEvents extends AbstractClientPlayerEntit
 
     @Shadow
     public abstract boolean shouldSlowDown();
+
+    @Shadow
+    protected abstract float getActiveItemSpeedMultiplier();
+
+    @Shadow
+    private boolean usingItem;
+
+    @Unique
+    private ItemSlowDown itemSlowDown;
 
     public ClientPlayerEntityEvents(ClientWorld world, GameProfile profile) {
         super(world, profile);
@@ -176,6 +186,107 @@ public abstract class ClientPlayerEntityEvents extends AbstractClientPlayerEntit
             i0.syncMovementVector(
                     this.input,
                     this.shouldSlowDown() ? (float) this.getAttributeValue(EntityAttributes.SNEAKING_SPEED) : 1.0F);
+        }
+        this.itemSlowDown = null;
+        ItemSlowDown slowDown = new ItemSlowDown(
+                this.isUsingItem(), this.getActiveItemSpeedMultiplier(), this.getActiveHand(), this.getActiveItem());
+        Listener.getPlayerItemSlowDownPoint().broadcast(slowDown);
+        this.itemSlowDown = slowDown;
+    }
+
+    @Inject(method = "tick", at = @At("RETURN"))
+    private void onResetItemUseSlowDown(CallbackInfo ci) {
+        this.itemSlowDown = null;
+    }
+
+    /** Whether the item in use must not slow the player in this tick. */
+    @Unique
+    public boolean isItemSlowDownDisabled() {
+        ItemSlowDown slowDown = itemSlowDown;
+        return slowDown != null && !slowDown.isApply();
+    }
+
+    @Inject(method = "getActiveItemSpeedMultiplier", at = @At("HEAD"), cancellable = true)
+    private void onOverrideItemSpeedMultiplier(CallbackInfoReturnable<Float> cir) {
+        if (itemSlowDown != null) {
+            cir.setReturnValue(itemSlowDown.getSlowFactor());
+        }
+    }
+
+    @ModifyExpressionValue(
+            method = "applyMovementSpeedFactors",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/network/ClientPlayerEntity;isUsingItem()Z"))
+    private boolean noSlowUsingItem(boolean original) {
+        if (isItemSlowDownDisabled()) {
+            return false;
+        }
+        return original;
+    }
+
+    @ModifyExpressionValue(
+            method = "isBlockedFromSprinting",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/network/ClientPlayerEntity;isUsingItem()Z"))
+    private boolean noSlowUsingItemDoNotBlockSprint(boolean original) {
+        if (isItemSlowDownDisabled()) {
+            return false;
+        }
+        return original;
+    }
+
+    @WrapOperation(
+            method = "tickMovement",
+            at =
+                    @At(
+                            value = "INVOKE",
+                            target = "Lnet/minecraft/client/network/ClientPlayerEntity;canStartSprinting()Z"))
+    private boolean onCanStartSprintUsingItemSlowDownOverride(
+            ClientPlayerEntity instance, Operation<Boolean> original) {
+        boolean v = usingItem;
+        if (isItemSlowDownDisabled()) {
+            usingItem = false;
+        }
+        try {
+            return original.call(instance);
+        } finally {
+            usingItem = v;
+        }
+    }
+
+    @WrapOperation(
+            method = "tickMovement",
+            at =
+                    @At(
+                            value = "INVOKE",
+                            target = "Lnet/minecraft/client/network/ClientPlayerEntity;shouldStopSprinting()Z"))
+    private boolean onShouldStopSprintUsingItemSlowDownOverride(
+            ClientPlayerEntity instance, Operation<Boolean> original) {
+        boolean v = usingItem;
+        if (isItemSlowDownDisabled()) {
+            usingItem = false;
+        }
+        try {
+            return original.call(instance);
+        } finally {
+            usingItem = v;
+        }
+    }
+
+    @WrapOperation(
+            method = "tickMovement",
+            at =
+                    @At(
+                            value = "INVOKE",
+                            target = "Lnet/minecraft/client/network/ClientPlayerEntity;shouldStopSwimSprinting()Z"))
+    private boolean onShouldStopSwimSprintUsingItemSlowDownOverride(
+            ClientPlayerEntity instance, Operation<Boolean> original) {
+        boolean v = usingItem;
+        if (isItemSlowDownDisabled()) {
+            usingItem = false;
+        }
+        try {
+            return original.call(instance);
+        } finally {
+            usingItem = v;
         }
     }
 

@@ -9,6 +9,8 @@ import net.minecraft.util.Formatting;
 public abstract class ConfirmingBigScreen extends GenericBackGroundScreen {
     protected ConfirmingBigScreen(Text title) {
         super(title, 480, 360);
+        // height is adaptive, only the width is fixed
+        setMinScreenSize(this.backgroundWidth, 0);
     }
 
     protected ExecutableWidget cancelButtonWidget;

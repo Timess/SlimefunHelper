@@ -23,7 +23,14 @@ public class GenericScreen extends Screen implements Selectable, Draggable {
     protected int x;
     protected int y;
     protected Text titleLabel;
+    /**
+     * Scale applied to the whole screen when the window is smaller than the size declared by setMinScreenSize.
+     * While it is below 1, width/height and all widget and mouse coordinates are in the enlarged virtual space.
+     */
     protected float currentShrink = 1.0F;
+
+    private int minScreenWidth = 0;
+    private int minScreenHeight = 0;
     public static final MinecraftClient mc = MinecraftClient.getInstance();
 
     public GenericScreen setTitleLabel(Text text) {
@@ -43,8 +50,35 @@ public class GenericScreen extends Screen implements Selectable, Draggable {
         this.backgroundHeight = backgroundDefaultHeight;
     }
 
+    /** Declares the smallest scaled window size the fixed layout fits in; smaller windows shrink the whole screen. */
+    protected final void setMinScreenSize(int minScreenWidth, int minScreenHeight) {
+        this.minScreenWidth = minScreenWidth;
+        this.minScreenHeight = minScreenHeight;
+    }
+
+    private void applyShrink() {
+        this.currentShrink = 1.0F;
+        if (this.minScreenWidth <= 0 && this.minScreenHeight <= 0) {
+            return;
+        }
+        // width/height may still hold the virtual size of the last init (clearAndInit without resize)
+        this.width = mc.getWindow().getScaledWidth();
+        this.height = mc.getWindow().getScaledHeight();
+        if (this.width < this.minScreenWidth) {
+            this.currentShrink = this.width / (float) this.minScreenWidth;
+        }
+        if (this.height < this.minScreenHeight) {
+            this.currentShrink = Math.min(this.currentShrink, this.height / (float) this.minScreenHeight);
+        }
+        if (this.currentShrink != 1.0F) {
+            this.width = Math.round(this.width / this.currentShrink);
+            this.height = Math.round(this.height / this.currentShrink);
+        }
+    }
+
     @MustBeInvokedByOverriders
     protected void init0() {
+        applyShrink();
         this.x = (this.width - this.backgroundWidth) / 2;
         if (this.height > this.backgroundDefaultHeight + 24) {
             this.backgroundHeight = this.backgroundDefaultHeight;
@@ -73,7 +107,24 @@ public class GenericScreen extends Screen implements Selectable, Draggable {
     protected void refreshWidgets() {}
 
     @Override
+    public final void render(DrawContext context, int mouseX, int mouseY, float deltaTicks) {
+        if (this.currentShrink == 1.0F) {
+            super.render(context, mouseX, mouseY, deltaTicks);
+            return;
+        }
+        context.getMatrices().pushMatrix();
+        context.getMatrices().scale(this.currentShrink, this.currentShrink);
+        try {
+            super.render(context, (int) (mouseX / this.currentShrink), (int) (mouseY / this.currentShrink), deltaTicks);
+        } finally {
+            context.getMatrices().popMatrix();
+        }
+    }
+
+    @Override
     public final boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        mouseX /= this.currentShrink;
+        mouseY /= this.currentShrink;
         // call for all children
         Iterator var5 = this.children().iterator();
         Element element;
@@ -97,6 +148,7 @@ public class GenericScreen extends Screen implements Selectable, Draggable {
 
     @Override
     public final boolean mouseReleased(Click click) {
+        click = new Click(click.x() / this.currentShrink, click.y() / this.currentShrink, click.buttonInfo());
         if (click.button() == this.draggingButton) {
             releaseDrag(this, click.x(), click.y());
             this.draggingButton = -1;
@@ -108,6 +160,7 @@ public class GenericScreen extends Screen implements Selectable, Draggable {
 
     @Override
     public final boolean mouseClicked(Click click, boolean input) {
+        click = new Click(click.x() / this.currentShrink, click.y() / this.currentShrink, click.buttonInfo());
         // remove the fucking super method
         boolean val = false;
         for (Element element : this.children()) {
@@ -151,7 +204,10 @@ public class GenericScreen extends Screen implements Selectable, Draggable {
     public final boolean mouseDragged(Click click, double deltaX, double deltaY) {
         return this.draggingElement != null
                 && click.button() == this.draggingButton
-                && this.draggingElement.mouseDragged(click, deltaX, deltaY);
+                && this.draggingElement.mouseDragged(
+                        new Click(click.x() / this.currentShrink, click.y() / this.currentShrink, click.buttonInfo()),
+                        deltaX / this.currentShrink,
+                        deltaY / this.currentShrink);
     }
 
     public final boolean keyPressed(KeyInput click) {

@@ -7,6 +7,7 @@ import lombok.Getter;
 import me.matl114.events.Event;
 import me.matl114.hacks.utils.EntityUtils;
 import me.matl114.hacks.utils.PlayerInputUtils;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.math.Vec3d;
@@ -258,7 +259,26 @@ public class LegalMovementManager {
         }
         if (resetRot) {
             playerStatus.restoreRotation();
+            restoreHandRotation();
         }
+    }
+
+    /**
+     * renderYaw / renderPitch 只用于第一人称手部晃动，在 tickMovementInput 中按修改后的角度更新，这里用还原后的角度重新计算。
+     * 头部和身体的角度不还原：第三人称下需要看到实际的转向。
+     */
+    private void restoreHandRotation() {
+        ClientPlayerEntity player = playerStatus.entity;
+        // 还原后的 yaw 可能与原值相差整圈，手部角度需要同步平移，否则手会偏转整圈的 0.1 倍
+        float yawShift = Math.round((player.getYaw() - playerStatus.yaw) / 360.0F) * 360.0F;
+        player.lastRenderYaw += yawShift;
+        player.renderYaw += yawShift;
+        // 不是相机实体时 tickMovementInput 不更新手部角度
+        if (MinecraftClient.getInstance().getCameraEntity() != player) {
+            return;
+        }
+        player.renderYaw = player.lastRenderYaw + (player.getYaw() - player.lastRenderYaw) * 0.5F;
+        player.renderPitch = player.lastRenderPitch + (player.getPitch() - player.lastRenderPitch) * 0.5F;
     }
 
     // functions:

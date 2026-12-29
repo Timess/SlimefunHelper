@@ -1,11 +1,12 @@
 package me.matl114.hacks.modules.task;
 
-import java.util.Objects;
+import me.matl114.accessors.access.PlayerInteractEntityC2SPacketAccess;
 import me.matl114.accessors.access.PlayerMoveC2SPacketAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.hacks.api.BaseModule;
 import me.matl114.hooks.ViaFabricPlusHooks;
+import me.matl114.managers.Tasks;
 import net.minecraft.network.packet.c2s.play.*;
 
 public class PacketOrderManager extends BaseModule {
@@ -19,6 +20,9 @@ public class PacketOrderManager extends BaseModule {
     public boolean placing;
     public boolean using;
     public boolean startingToGlide;
+    // the swing of the last attack was already sent by swingAfterAttack, the regular one must be skipped
+    private boolean attackPostWaitSwing;
+    private int attackSwingTick;
     public static PacketOrderManager INSTANCE;
 
     public PacketOrderManager() {
@@ -38,6 +42,10 @@ public class PacketOrderManager extends BaseModule {
                 this::onInteractBlock,
                 Integer.MAX_VALUE);
         registerListener(
+                Listener.getPacketPoint().getChannel(PlayerInteractItemC2SPacket.class),
+                this::onInteractItem,
+                Integer.MAX_VALUE);
+        registerListener(
                 Listener.getPacketPoint().getChannel(PlayerActionC2SPacket.class),
                 this::onPlayerAction,
                 Integer.MAX_VALUE);
@@ -47,20 +55,43 @@ public class PacketOrderManager extends BaseModule {
                 Integer.MAX_VALUE);
         registerListener(
                 Listener.getPacketPoint().getChannel(PlayerMoveC2SPacket.class), this::onPacketTick, Integer.MAX_VALUE);
+        registerListener(
+                Listener.getPacketPoint().getChannel(HandSwingC2SPacket.class), this::onSwing, Integer.MIN_VALUE);
         registerListener(Listener.getPostGameTick(), this::onTickEnd, Integer.MAX_VALUE);
     }
 
     public void onInteract(Event<PlayerInteractEntityC2SPacket> event) {
-        String name = ((Enum) event.context.type.getType()).name();
-        if (Objects.equals(name, "ATTACK")) {
+        if (PlayerInteractEntityC2SPacketAccess.of(event.context).isAttack()) {
             attacking = true;
+            attackPostWaitSwing = true;
+            attackSwingTick = Tasks.getTick();
         } else {
             interacting = true;
         }
     }
 
+    public void onSwing(Event<HandSwingC2SPacket> event) {
+        // the swing of a vanilla attack, which does not ask before it swings
+        attackPostWaitSwing = false;
+        attackSwingTick = 0;
+    }
+
+    /** Whether the swing of the attack just sent was already sent. Answers true only once per attack. */
+    public boolean shouldAddAttackPostSwing() {
+        return attackPostWaitSwing;
+    }
+
     public void onInteractBlock() {
         placing = true;
+    }
+
+    public void onInteractItem() {
+        using = true;
+    }
+
+    /** Grim (PacketOrderG) cancels a hand swap while this is true, see {@link #onTick} for when it ends. */
+    public boolean isRightClicking() {
+        return placing || using || interacting;
     }
 
     public void onPlayerAction(Event<PlayerActionC2SPacket> event) {

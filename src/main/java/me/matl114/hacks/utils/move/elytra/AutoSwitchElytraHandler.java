@@ -12,7 +12,7 @@ import net.minecraft.item.ItemStack;
  */
 public class AutoSwitchElytraHandler implements ElytraHandler {
     // after the armor glide handler: a takeoff it already made possible is left alone
-    public static final int PRIORITY = 400;
+    public static final int PRIORITY = 100;
     private static final MinecraftClient mc = MinecraftClient.getInstance();
 
     private final ElytraExtra extra;

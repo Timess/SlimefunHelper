@@ -6,6 +6,7 @@ import me.matl114.accessors.events.ClientPlayerEntityAccess;
 import me.matl114.events.Event;
 import me.matl114.events.Listener;
 import me.matl114.events.impl.EventContainer;
+import me.matl114.events.impl.ItemSlowDown;
 import me.matl114.events.impl.MetadataUpdate;
 import me.matl114.events.impl.SlowMovement;
 import me.matl114.hacks.InvTasks;
@@ -73,6 +74,7 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
         registerListener(Listener.getPacketPostHandlePoint().getChannel(EntityStatusS2CPacket.class), this::onConsume);
         registerListener(Listener.getPacketPoint().getChannel(PlayerInteractItemC2SPacket.class), this::onSendStartUse);
         registerListener(Listener.getPreGameTick(), this::onPreGameTick);
+        registerListener(Listener.getPlayerItemSlowDownPoint(), this::onItemSlowDown);
     }
 
     public final FlagRef sneak = flagBuilder(noSlowdown.add("when-sneak")).build();
@@ -414,9 +416,9 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
             return;
         }
         if (sneakStatus && event.context().entity() instanceof ClientPlayerEntity player && player == mc.player) {
-            var val = event.context().metadata();
-            if (val.id() == VDataFlag.ID_FLAGS) {
-                byte data = (byte) val.value();
+            var value = event.context().metadata();
+            if (value.id() == VDataFlag.ID_FLAGS) {
+                byte data = (byte) value.value();
                 boolean sneakFlag = (data & (1 << VDataFlag.SNEAKING_FLAG_INDEX)) != 0;
                 if (!sneakFlag) {
                     sneakStatus = false;
@@ -588,7 +590,7 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
     int lastNoSlowUseTick = 0;
 
     public boolean noSlowUseItemGrim() {
-        if (mc.player.isUsingItem() && useItem.get()) {
+        if (slowedByItemThisTick && mc.player.isUsingItem() && useItem.get()) {
 
             return switch (useItemBypass.get()) {
                 case NO_BYPASS, BYPASS_GRIM_50 -> false;
@@ -679,6 +681,7 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
     }
 
     public void onSendStartUse() {
+        // a simulated spear use does not slow before the server confirmed it, the metadata update sets the flag then
         if (useItem.get() && mc.player.isUsingItem()) {
             grimSlowedByItemFlag = true;
             lastNoSlowUseTick = 0;
@@ -695,7 +698,8 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
         postSwap(false);
     }
 
-    public boolean workNoSlowItemThisTick;
+    // whether the item in use would slow the player in this tick without this module
+    boolean slowedByItemThisTick = false;
     boolean grimFlagNoSlowOnce = false;
 
     private void onPreGameTick(Event<ClientPlayerEntity> event) {
@@ -732,20 +736,23 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
         if (shouldNoSlowSneak()) {
             PlayerInputUtils.of(args).sneak(mc.options.sneakKey.isPressed()).applyInput(args);
         }
-        workNoSlowItemThisTick = false;
-        if (useItem.get() && mc.player.isUsingItem()) {
+    }
+
+    private void onItemSlowDown(Event<ItemSlowDown> event) {
+        ItemSlowDown slowDown = event.context();
+        slowedByItemThisTick = slowDown.isApply();
+        if (useItem.get() && slowedByItemThisTick) {
             if (useItemBypass.get() == UseBypassMode.BYPASS_GRIM_50) {
-                PlayerInputUtils.Input input = PlayerInputUtils.of(args);
+                PlayerInputUtils.Input input = PlayerInputUtils.of(mc.player);
                 if (input.hasWASDMovement()) {
                     if (mc.player.isFallFlying() && !mc.player.isTouchingWater()) {
                         grimFlagNoSlowOnce = true;
                     } else {
                         if (grimFlagNoSlowOnce) {
                             grimFlagNoSlowOnce = false;
-                            workNoSlowItemThisTick = false;
                         } else {
                             grimFlagNoSlowOnce = true;
-                            workNoSlowItemThisTick = true;
+                            slowDown.setApply(false);
                         }
                     }
                 } else {
@@ -755,7 +762,7 @@ public class NoSlowDown extends BaseModule implements LegalMovementManager.Movem
                     }
                 }
             } else {
-                workNoSlowItemThisTick = true;
+                slowDown.setApply(false);
             }
         } else {
             grimFlagNoSlowOnce = false;

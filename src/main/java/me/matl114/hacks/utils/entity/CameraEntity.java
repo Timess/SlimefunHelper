@@ -32,6 +32,13 @@ public class CameraEntity extends AbstractClientPlayerEntity {
         resetPosition();
     }
 
+    /** Whether {@code player} is seen through a detached camera of its own (freecam) instead of its own eyes. */
+    public static boolean isDetachedFrom(PlayerEntity player) {
+        return MinecraftClient.getInstance().getCameraEntity() instanceof CameraEntity camera
+                && camera.moveable
+                && camera.player == player;
+    }
+
     public PlayerInventory getInventory() {
         return this.player != null ? player.getInventory() : super.getInventory();
     }

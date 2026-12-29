@@ -25,6 +25,7 @@ import me.matl114.hacks.modules.move.LegacySnapRotManager;
 import me.matl114.hacks.modules.move.PlayerInputManager;
 import me.matl114.hacks.modules.move.PlayerStateManager;
 import me.matl114.hacks.modules.move.RotationManager;
+import me.matl114.hacks.modules.task.PacketOrderManager;
 import me.matl114.hacks.modules.task.ServerFeature;
 import me.matl114.hacks.utils.*;
 import me.matl114.hacks.utils.PlayerInputUtils;
@@ -563,7 +564,7 @@ public class Attack extends BaseModule {
         // ClientCommandC2SPacket.Mode.STOP_SPRINTING));
         //        }
         mc.interactionManager.attackEntity(mc.player, target);
-        if (swing) {
+        if (swing && PacketOrderManager.INSTANCE.shouldAddAttackPostSwing()) {
             mc.player.swingHand(Hand.MAIN_HAND);
         }
         // we use event to handle shield predict
@@ -815,7 +816,8 @@ public class Attack extends BaseModule {
         ClientPlayerEntity player = mc.player;
         if (player == null || target.isRemoved()) return;
         double range = CombatExtra.INSTANCE.getAttackAtTargetRange(target);
-        Box box = target.getBoundingBox();
+        // same box as canRayCast below: the one CombatExtra tracks
+        Box box = TargetSelector.INSTANCE.getEffectiveBox(target);
         if (!TargetSelector.INSTANCE.isWithinAttackRange(player.getPos(), box, range)) return;
         boolean aligned = TargetSelector.INSTANCE.canRayCast(
                 player.getPos(), target, PlayerStateManager.INSTANCE.lastPitch, PlayerStateManager.INSTANCE.lastYaw);
@@ -1172,8 +1174,8 @@ public class Attack extends BaseModule {
         Vec3d top = movementStack.peekLast().vec3d();
         if (alreadAtTarget) {
             return true;
-        } else if (target.getBoundingBox().squaredMagnitude(top.add(0, mc.player.getStandingEyeHeight(), 0))
-                <= MathUtils.s2(CombatTasks.getCombatExtra().getAttackRange())) {
+        } else if (TargetSelector.INSTANCE.isWithinAttackRange(
+                top, target, CombatTasks.getCombatExtra().getAttackRange())) {
             return true;
         } else return false;
     }
@@ -1255,9 +1257,7 @@ public class Attack extends BaseModule {
         }
         // todo: get this better
 
-        else if (settings.useTp()
-                && target.getBoundingBox().squaredMagnitude(vec3d.add(0, mc.player.getStandingEyeHeight(), 0))
-                        > MathUtils.s2(commonAttackRange)) {
+        else if (settings.useTp() && !TargetSelector.INSTANCE.isWithinAttackRange(vec3d, target, commonAttackRange)) {
 
             List<Vec3d> sequence =
                     MovTasks.tpAttackSearch(vec3d, target.getBoundingBox(), commonAttackRange - 0.25, 135, 1);
@@ -1309,6 +1309,10 @@ public class Attack extends BaseModule {
                     .sendPacket(new ClientCommandC2SPacket(mc.player, ClientCommandC2SPacket.Mode.START_FALL_FLYING));
             PacketManager.schedulePostScheduleCallback(interactPacket.context, () -> {
                 if (mode.isIn(MaceMode.PACKET)) {
+                    // attack -> swing -> start gliding, the regular swing of the attack is skipped
+                    if (PacketOrderManager.INSTANCE.shouldAddAttackPostSwing()) {
+                        mc.player.swingHand(Hand.MAIN_HAND);
+                    }
                     mc.getNetworkHandler()
                             .sendPacket(new ClientCommandC2SPacket(
                                     mc.player, ClientCommandC2SPacket.Mode.START_FALL_FLYING));

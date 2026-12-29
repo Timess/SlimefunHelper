@@ -11,6 +11,7 @@ import it.unimi.dsi.fastutil.objects.Reference2ObjectMap;
 import java.net.URI;
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.function.IntFunction;
 import java.util.stream.Collectors;
 import me.matl114.accessors.gui.ScreenAccess;
 import me.matl114.bukkit.BukkitItemStackUtils;
@@ -68,9 +69,13 @@ public class ItemEditScreen extends ConfirmingBigScreen {
     protected State state = null;
     protected Consumer<ItemStack> callback;
     protected static int CONTENT_START_X = 20;
+    // 高度354时子屏幕高240: 5个30高的切换按钮 + 90高的物品预览, 更小的窗口整体缩放
+    private static final int MIN_SCREEN_WIDTH = 480;
+    private static final int MIN_SCREEN_HEIGHT = 354;
 
     public ItemEditScreen(Text title, ItemStack itemStack, Consumer<ItemStack> callback) {
         super(title);
+        setMinScreenSize(MIN_SCREEN_WIDTH, MIN_SCREEN_HEIGHT);
         this.itemStack = itemStack.copy();
         this.callback = callback;
     }
@@ -454,6 +459,22 @@ public class ItemEditScreen extends ConfirmingBigScreen {
             protected abstract void saveChanges();
 
             protected abstract void refreshScreen();
+
+            private ListModifyWidget<?> listWidget;
+
+            /** Rebuilds the list only when the available height changed, so scroll and focus survive other refreshes. */
+            protected final void refreshList(int reservedHeight, IntFunction<ListModifyWidget<?>> factory) {
+                int height = ItemEditScreen.this.processingSubScreen.getTextureHeight() - reservedHeight;
+                if (this.listWidget != null) {
+                    if (this.listWidget.height() == height) {
+                        return;
+                    }
+                    remove(this.listWidget);
+                    setSelected((DrawableWidget) null);
+                }
+                this.listWidget = factory.apply(height);
+                addDrawableChild(this.listWidget);
+            }
         }
 
         protected class ItemBasicAttributeSubSubScreen extends ItemAttrSubSubScreen {
@@ -609,18 +630,6 @@ public class ItemEditScreen extends ConfirmingBigScreen {
                             txt == null ? "" : ChatUtils.textToString(txt)));
                 }
                 new KeyValueInputWidget<>(10, 0, 260, 20, 50, this.displayName).addToSub(this);
-                new ListModifyWidget<>(
-                                this.lores,
-                                () -> AttrKeyValue.str("widget.gui.item-edit-screen.nbt-editor.display.lore", ""),
-                                (factory, str) -> new KeyValueInputWidget<>(0, 0, 180, 20, 30, 0, 150, str, factory),
-                                20,
-                                180,
-                                DefaultElementFactory.INSTANCE,
-                                10,
-                                40,
-                                260,
-                                ItemEditScreen.this.processingSubScreen.getTextureHeight() - 50)
-                        .addToSub(this);
             }
 
             @Override
@@ -642,7 +651,21 @@ public class ItemEditScreen extends ConfirmingBigScreen {
             }
 
             @Override
-            protected void refreshScreen() {}
+            protected void refreshScreen() {
+                refreshList(
+                        50,
+                        height -> new ListModifyWidget<>(
+                                this.lores,
+                                () -> AttrKeyValue.str("widget.gui.item-edit-screen.nbt-editor.display.lore", ""),
+                                (factory, str) -> new KeyValueInputWidget<>(0, 0, 180, 20, 30, 0, 150, str, factory),
+                                20,
+                                180,
+                                DefaultElementFactory.INSTANCE,
+                                10,
+                                40,
+                                260,
+                                height));
+            }
         }
 
         protected class ItemEnchantListSubSubScreen extends ItemAttrSubSubScreen {
@@ -698,18 +721,6 @@ public class ItemEditScreen extends ConfirmingBigScreen {
                             ItemStackUtils.solveDynamic(var.getKey()).toString(), var.getIntValue()));
                 });
                 // this.showInTooltips = component.showInTooltip;
-                new ListModifyWidget<>(
-                                enchantList,
-                                () -> new ItemEnchantAttrGroup("minecraft:", 0),
-                                (factory, value) -> value.factory(factory),
-                                20,
-                                180,
-                                DefaultElementFactory.INSTANCE,
-                                10,
-                                0,
-                                260,
-                                ItemEditScreen.this.processingSubScreen.getTextureHeight() - 10)
-                        .addToSub(this);
             }
 
             @Override
@@ -728,7 +739,21 @@ public class ItemEditScreen extends ConfirmingBigScreen {
             }
 
             @Override
-            protected void refreshScreen() {}
+            protected void refreshScreen() {
+                refreshList(
+                        10,
+                        height -> new ListModifyWidget<>(
+                                enchantList,
+                                () -> new ItemEnchantAttrGroup("minecraft:", 0),
+                                (factory, value) -> value.factory(factory),
+                                20,
+                                180,
+                                DefaultElementFactory.INSTANCE,
+                                10,
+                                0,
+                                260,
+                                height));
+            }
         }
 
         protected class ItemAttributeModifiersSubSubScreen extends ItemAttrSubSubScreen {
@@ -826,18 +851,6 @@ public class ItemEditScreen extends ConfirmingBigScreen {
                     this.modifierEntries.add(new ItemAttributeModifierEntry(
                             ItemStackUtils.solveDynamic(var.attribute()).toString(), var.modifier(), var.slot()));
                 });
-                new ListModifyWidget<>(
-                                this.modifierEntries,
-                                ItemAttributeModifierEntry::new,
-                                (factory, value) -> value.factory(),
-                                60,
-                                180,
-                                DefaultElementFactory.INSTANCE,
-                                10,
-                                0,
-                                260,
-                                ItemEditScreen.this.processingSubScreen.getTextureHeight() - 10)
-                        .addToSub(this);
             }
 
             @Override
@@ -854,7 +867,21 @@ public class ItemEditScreen extends ConfirmingBigScreen {
             }
 
             @Override
-            protected void refreshScreen() {}
+            protected void refreshScreen() {
+                refreshList(
+                        10,
+                        height -> new ListModifyWidget<>(
+                                this.modifierEntries,
+                                ItemAttributeModifierEntry::new,
+                                (factory, value) -> value.factory(),
+                                60,
+                                180,
+                                DefaultElementFactory.INSTANCE,
+                                10,
+                                0,
+                                260,
+                                height));
+            }
         }
 
         protected static enum ItemAttr {
@@ -880,6 +907,7 @@ public class ItemEditScreen extends ConfirmingBigScreen {
                 protected ItemComponentModifyConfirmScreen(
                         ComponentType<T> type, NbtElement currentValue, Consumer<NbtElement> callback) {
                     super(Text.empty());
+                    setMinScreenSize(MIN_SCREEN_WIDTH, MIN_SCREEN_HEIGHT);
                     this.type = type;
                     this.removal = currentValue == null;
                     this.element = new NbtAttrKeyValue<Optional<T>>("", currentValue, (nbt) -> {
@@ -1065,18 +1093,6 @@ public class ItemEditScreen extends ConfirmingBigScreen {
                 this.componentList = stackTemplate.components.getChanges().entrySet().stream()
                         .map(m -> new ItemComponent((ComponentType) m.getKey(), m.getValue()))
                         .collect(Collectors.toCollection(ArrayList::new));
-                new ListModifyWidget<>(
-                                this.componentList,
-                                () -> new ItemComponent("minecraft:"),
-                                (factory, value) -> value.factory(factory),
-                                20,
-                                180,
-                                DefaultElementFactory.INSTANCE,
-                                10,
-                                0,
-                                260,
-                                ItemEditScreen.this.processingSubScreen.getTextureHeight() - 10)
-                        .addToSub(this);
             }
 
             @Override
@@ -1087,7 +1103,21 @@ public class ItemEditScreen extends ConfirmingBigScreen {
             }
 
             @Override
-            protected void refreshScreen() {}
+            protected void refreshScreen() {
+                refreshList(
+                        10,
+                        height -> new ListModifyWidget<>(
+                                this.componentList,
+                                () -> new ItemComponent("minecraft:"),
+                                (factory, value) -> value.factory(factory),
+                                20,
+                                180,
+                                DefaultElementFactory.INSTANCE,
+                                10,
+                                0,
+                                260,
+                                height));
+            }
         }
     }
 

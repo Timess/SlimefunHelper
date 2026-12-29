@@ -461,6 +461,11 @@ public class Listener {
     @Broadcast
     private static final EventChannel<SlowMovement> playerSlowedByBlockPoint = new EventChannel<>();
 
+    // fired every tick after the input tick, also when no item is used; listeners change the content
+    @Getter
+    @Broadcast
+    private static final EventChannel<ItemSlowDown> playerItemSlowDownPoint = new EventChannel<>();
+
     @Getter
     @Cancelable
     @Modifiable
@@ -579,6 +584,12 @@ public class Listener {
     @Getter
     @Broadcast
     private static final EventChannelDispatcher<BlockUpdate> blockUpdateListener =
+            new EventChannelDispatcher<>(s -> s.newState().getBlock());
+
+    /** 处理 PlayerActionResponseS2CPacket 时引起的方块更新，在 setBlockState 之后发布；没有更新成功时 newState 与 oldState 相同。 */
+    @Getter
+    @Broadcast
+    private static final EventChannelDispatcher<BlockUpdate> blockAckUpdate =
             new EventChannelDispatcher<>(s -> s.newState().getBlock());
 
     @Getter

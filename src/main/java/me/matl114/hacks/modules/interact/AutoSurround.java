@@ -417,6 +417,7 @@ public class AutoSurround extends BaseModule {
                 if (hitResult != null && hitResult.flag()) {
                     if (!needSneak
                             && autoSneak.get()
+                            && PlayerStateManager.INSTANCE.canSendInteractPacket()
                             && ViaFabricPlusHooks.isSupportInstaSneak()
                             && !mc.player.isSneaking()) {
                         PlayerInputUtils.of(mc.player)
@@ -433,11 +434,15 @@ public class AutoSurround extends BaseModule {
                                 null, MathUtils.getBlockBox(test), (e) -> e instanceof EndCrystalEntity)) {
                             if (entity instanceof EndCrystalEntity endend) {
                                 attack = true;
-                                if (!CombatManager.INSTANCE.attackCrystal(endend)) {
+                                if (CombatManager.INSTANCE.attackCrystal(endend).isDelayedFinish()) {
                                     break;
                                 }
                             }
                         }
+                    }
+                    // crystals are still attacked when no more placement is allowed
+                    if (!PlayerStateManager.INSTANCE.canSendInteractPacket()) {
+                        break;
                     }
                     if (CombatManager.INSTANCE.canCubePlace(mc.player, test)) {
                         if (placeCnt == 0) {
@@ -475,6 +480,9 @@ public class AutoSurround extends BaseModule {
         }
         if (placeCnt < mul && !mc.player.isUsingItem()) {
             for (var test : pendingMine) {
+                if (!PlayerStateManager.INSTANCE.canSendInteractPacket()) {
+                    break;
+                }
                 BlockHitResult selfHitResult = InteractionTasks.createHitResult(test, mc.player.getPos());
                 if (placeCnt == 0) {
                     var supply = supplyBlocks();

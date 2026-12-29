@@ -7,11 +7,9 @@ import static me.matl114.managers.input.KeyCode.KEY_KP_ENTER;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
-import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.nio.file.SimpleFileVisitor;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -46,6 +44,7 @@ import me.matl114.gui.interfaces.DefaultElementFactory;
 import me.matl114.gui.interfaces.ElementFactory;
 import me.matl114.plugins.MainPlugin;
 import me.matl114.utils.Debug;
+import me.matl114.utils.FileUtils;
 import me.matl114.utils.config.AttrKeyValue;
 import me.matl114.utils.config.BaseAttrKeyValue;
 import me.matl114.utils.config.ValueAccessor;
@@ -61,24 +60,40 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.glfw.GLFW;
 
-/** File display and single selection. All public methods must be called on the client thread. */
+/**
+ * File display and single selection. All public methods must be called on the client thread.
+ *
+ * <p>With a root, only entries inside it are available and the path input is relative to it. Without one (null) the
+ * tree starts at the drives of the system and the path input is absolute.
+ */
 public class FileTreeWidget extends SubScreenWidget {
     private static final long REFRESH_INTERVAL_NANOS = 500_000_000L;
     private static final long DOUBLE_CLICK_INTERVAL_NANOS = 400_000_000L;
     private static final int ROW_HEIGHT = 18;
     private static final int BUTTON_SIZE = ROW_HEIGHT;
+    private static final int SELECTION_LABEL_WIDTH = 44;
     // Windows stock icons, exported as standalone 16 x 16 PNGs.
     private static final Identifier FILE_ICON_TEXTURE = MainPlugin.identifier("textures/custom/file_tree_file.png");
     private static final Identifier FOLDER_ICON_TEXTURE = MainPlugin.identifier("textures/custom/file_tree_folder.png");
     private static final Identifier OPEN_FOLDER_ICON_TEXTURE =
             MainPlugin.identifier("textures/custom/file_tree_folder_open.png");
+    /** Null for the whole file system. */
+    @Nullable
     private final File root;
+
     private final ElementFactory factory;
     private final DynamicListWidget rows;
     private final ScrollableListWidget scroll;
+    /** Above everything else in this widget, empty unless a deletion waits for its confirmation. */
+    private final ContentDelegateWidget<DrawableWidget> confirmation;
+
     private final Map<File, FileNameWidget> nameDelegates = new HashMap<>();
     private final Set<File> expanded = new HashSet<>();
     private Consumer<File> onSelection = file -> {};
+    /** Path of the selection, typed by the user or following the selection. */
+    private final BaseAttrKeyValue<String> pathInput = AttrKeyValue.str("", "");
+
+    private boolean updatingPathInput;
     private CompletableFuture<Snapshot> refreshTask;
     private long lastRefreshStarted;
     private boolean dirty = true;
@@ -91,18 +106,19 @@ public class FileTreeWidget extends SubScreenWidget {
     private long lastClickedAt;
     private File pendingDeselection;
 
-    public FileTreeWidget(int x, int y, int width, int height, File root) {
+    public FileTreeWidget(int x, int y, int width, int height, @Nullable File root) {
         this(x, y, width, height, root, DefaultElementFactory.INSTANCE);
     }
 
-    public FileTreeWidget(int x, int y, int width, int height, File root, ElementFactory factory) {
+    public FileTreeWidget(int x, int y, int width, int height, @Nullable File root, ElementFactory factory) {
         super(x, y, width, height);
         if (width < 120 || height < 80) {
             throw new IllegalArgumentException("File tree requires at least 120 x 80 pixels");
         }
-        this.root = root.toPath().toAbsolutePath().normalize().toFile();
+        this.root =
+                root == null ? null : root.toPath().toAbsolutePath().normalize().toFile();
         this.factory = Objects.requireNonNull(factory);
-        expanded.add(this.root);
+        if (this.root != null) expanded.add(this.root);
         rows = new DynamicListWidget(0, 0, width - 16);
         int toolbarButtonWidth = (width - 12) / 5;
         addDrawableChild(createToolbarButton(
@@ -125,7 +141,7 @@ public class FileTreeWidget extends SubScreenWidget {
         addDrawableChild(createToolbarButton(
                 "widget.file.select_root",
                 ButtonAction.run(() -> {
-                    if (tree != null && tree.exists() && tree.directory()) {
+                    if (this.root != null && tree != null && tree.exists() && tree.directory()) {
                         resetClickSequence();
                         select(this.root, true);
                     }
@@ -140,7 +156,22 @@ public class FileTreeWidget extends SubScreenWidget {
                         .combineRender((element, context, mouseX, mouseY, delta, alpha, highlight) -> context.fill(
                                 0, 0, element.getTextureWidth(), element.getTextureHeight(), 0xD0101010))));
         addDrawableChild(scroll);
-        addDrawableChild(factory.createText(this::selectionText, List::of, 2, height - 20, width - 4, ROW_HEIGHT));
+        addDrawableChild(factory.createText(
+                this::selectionLabel,
+                () -> refreshError == null ? List.of() : List.of(refreshError),
+                2,
+                height - 20,
+                SELECTION_LABEL_WIDTH,
+                ROW_HEIGHT));
+        pathInput.addValidator(this::onPathInput);
+        addDrawableChild(factory.createInput(
+                pathInput,
+                TextAlign.LEFT,
+                SELECTION_LABEL_WIDTH + 4,
+                height - 20,
+                width - SELECTION_LABEL_WIDTH - 6,
+                ROW_HEIGHT));
+        confirmation = new ContentDelegateWidget<DrawableWidget>(0, 0, width, height).addToSub(this, 500);
     }
 
     private ExecutableWidget createToolbarButton(String translationKey, ButtonAction action, int x, int width) {
@@ -153,19 +184,29 @@ public class FileTreeWidget extends SubScreenWidget {
                         () -> true));
     }
 
+    /** Null for the whole file system. */
+    @Nullable
     public File getRoot() {
         return root;
+    }
+
+    private boolean isInsideRoot(Path path) {
+        return root == null || path.startsWith(root.toPath());
+    }
+
+    /** The root itself, or a drive when there is no root: neither can be renamed or deleted. */
+    private boolean isTopLevel(File file) {
+        return root == null ? file.getParentFile() == null : file.equals(root);
     }
 
     /** Expands the directory and its ancestors from the root. */
     public void setExpandedDirectory(File directory) {
         Path path = Objects.requireNonNull(directory).toPath().toAbsolutePath().normalize();
-        Path rootPath = root.toPath();
-        if (!path.startsWith(rootPath) || !Files.isDirectory(path)) {
+        if (!isInsideRoot(path) || !Files.isDirectory(path)) {
             throw new IllegalArgumentException("Expanded directory must exist inside the file tree root: " + directory);
         }
         expanded.clear();
-        for (Path current = path; current != null && current.startsWith(rootPath); current = current.getParent()) {
+        for (Path current = path; current != null && isInsideRoot(current); current = current.getParent()) {
             expanded.add(current.toFile());
         }
         requestDiskRefresh();
@@ -174,7 +215,7 @@ public class FileTreeWidget extends SubScreenWidget {
     /** Selects an existing entry inside the root. */
     public void setSelectedFile(File file) {
         Path path = Objects.requireNonNull(file).toPath().toAbsolutePath().normalize();
-        if (!path.startsWith(root.toPath()) || !Files.exists(path)) {
+        if (!isInsideRoot(path) || !Files.exists(path)) {
             throw new IllegalArgumentException("Selected file must exist inside the file tree root: " + file);
         }
         resetClickSequence();
@@ -248,6 +289,7 @@ public class FileTreeWidget extends SubScreenWidget {
     private void createNewFolder() {
         resetClickSequence();
         File parent = isDirectorySelected() ? getSelectedFile() : root;
+        if (parent == null) return;
         try {
             for (int suffix = 0; ; suffix++) {
                 String name = suffix == 0 ? "new_folder" : "new_folder_" + suffix;
@@ -268,32 +310,17 @@ public class FileTreeWidget extends SubScreenWidget {
     private void deleteSelection() {
         resetClickSequence();
         File file = getSelectedFile();
-        if (file == null || file.equals(root)) return;
-        deleteSelected(file);
+        if (file == null || isTopLevel(file)) return;
+        if (FileUtils.hasContents(file.toPath())) confirmation.setContentDelegate(new DeleteConfirmWidget(file));
+        else deleteSelected(file);
     }
 
     private void deleteSelected(File file) {
         Path target = file.toPath().toAbsolutePath().normalize();
-        if (target.equals(root.toPath()) || !target.startsWith(root.toPath())) return;
+        if (isTopLevel(target.toFile()) || !isInsideRoot(target)) return;
         CompletableFuture.runAsync(() -> {
                     try {
-                        // Do not follow symbolic links when deleting a directory and its contents.
-                        Files.walkFileTree(target, new SimpleFileVisitor<Path>() {
-                            @Override
-                            public FileVisitResult visitFile(Path path, BasicFileAttributes attributes)
-                                    throws IOException {
-                                Files.delete(path);
-                                return FileVisitResult.CONTINUE;
-                            }
-
-                            @Override
-                            public FileVisitResult postVisitDirectory(Path directory, IOException exception)
-                                    throws IOException {
-                                if (exception != null) throw exception;
-                                Files.delete(directory);
-                                return FileVisitResult.CONTINUE;
-                            }
-                        });
+                        FileUtils.deleteRecursively(target);
                     } catch (IOException | SecurityException exception) {
                         throw new CompletionException(exception);
                     }
@@ -313,7 +340,7 @@ public class FileTreeWidget extends SubScreenWidget {
         SelectedEntry entry = selectedEntry;
         Screen screen = MinecraftClient.getInstance().currentScreen;
         if (entry == null || entry.delegate() == null || renameEdit != null || screen == null) return;
-        if (nameDelegates.get(entry.file()) != entry.delegate()) return;
+        if (nameDelegates.get(entry.file()) != entry.delegate() || isTopLevel(entry.file())) return;
         BaseAttrKeyValue<String> name = AttrKeyValue.str("", entry.file().getName());
         name.addValidator(FileSaveWidget::isValidFileName);
         name.validateAndUpdate();
@@ -442,7 +469,64 @@ public class FileTreeWidget extends SubScreenWidget {
         return renameEdit.input().onCharTyped(chr, modifiers);
     }
 
+    /** Selects from the tree and writes the path into the input. */
     private void select(@Nullable File file, boolean directory) {
+        applySelection(file, directory);
+        updatingPathInput = true;
+        try {
+            pathInput.setInput(file == null ? "" : displayPath(file));
+            // an unchanged text is not validated again by itself
+            pathInput.validateAndUpdate();
+        } finally {
+            updatingPathInput = false;
+        }
+    }
+
+    /** Validator of the path input: a typed path selects its entry, one without an entry selects nothing. */
+    private boolean onPathInput(String input) {
+        if (!updatingPathInput) {
+            resetClickSequence();
+            File file = resolvePathInput(input);
+            if (file != null) expandParents(file);
+            applySelection(file, file != null && file.isDirectory());
+        }
+        // red only means that there is no such entry, not that the entry cannot be confirmed
+        return getSelectedFile() != null || input.isBlank();
+    }
+
+    @Nullable
+    private File resolvePathInput(String input) {
+        if (input.isBlank()) return null;
+        try {
+            // without a root every path the file system supports is accepted, including network shares
+            Path path = (root == null
+                            ? Path.of(input).toAbsolutePath()
+                            : root.toPath().resolve(input))
+                    .normalize();
+            return isInsideRoot(path) && Files.exists(path) ? path.toFile() : null;
+        } catch (InvalidPathException exception) {
+            return null;
+        }
+    }
+
+    private void expandParents(File file) {
+        boolean changed = false;
+        for (File parent = file.getParentFile();
+                parent != null && isInsideRoot(parent.toPath());
+                parent = parent.getParentFile()) {
+            changed |= expanded.add(parent);
+        }
+        if (changed) requestDiskRefresh();
+    }
+
+    private String displayPath(File file) {
+        if (file.equals(root)) return ".";
+        Path path = root == null ? file.toPath() : root.toPath().relativize(file.toPath());
+        return path.toString().replace(File.separatorChar, '/');
+    }
+
+    /** Leaves the path input as it is. */
+    private void applySelection(@Nullable File file, boolean directory) {
         boolean changed = !Objects.equals(getSelectedFile(), file) || isDirectorySelected() != directory;
         selectedEntry = file == null ? null : new SelectedEntry(file, directory, nameDelegates.get(file));
         if (changed) {
@@ -451,18 +535,9 @@ public class FileTreeWidget extends SubScreenWidget {
         }
     }
 
-    private Text selectionText() {
-        if (refreshError != null) return refreshError;
-        File selectedFile = getSelectedFile();
-        return selectedFile == null
-                ? Text.translatable("widget.file.no_selection")
-                : Text.translatable(
-                        "widget.file.selected",
-                        selectedFile.equals(root)
-                                ? "."
-                                : root.toPath()
-                                        .relativize(selectedFile.toPath())
-                                        .toString());
+    private Text selectionLabel() {
+        return Text.translatable("widget.file.selected")
+                .formatted(refreshError == null ? Formatting.WHITE : Formatting.RED);
     }
 
     @Override
@@ -483,7 +558,7 @@ public class FileTreeWidget extends SubScreenWidget {
             nameDelegates.keySet().retainAll(visibleFiles);
             if (renameEdit != null
                     && !nameDelegates.containsKey(renameEdit.entry().file())) cancelRename(renameEdit);
-            if (selectedEntry != null) select(selectedEntry.file(), selectedEntry.directory());
+            if (selectedEntry != null) applySelection(selectedEntry.file(), selectedEntry.directory());
             dirty = false;
         }
         if (renameEdit != null) renameEdit.input().setSelected(true);
@@ -511,10 +586,11 @@ public class FileTreeWidget extends SubScreenWidget {
                     tree = snapshot.tree();
                     dirty = true;
                 }
-                // A worker result must not invalidate a newer selection.
-                if (Objects.equals(getSelectedFile(), snapshot.selection())) {
+                // A worker result must not invalidate a newer selection, nor clear a path that is still being typed.
+                File selected = getSelectedFile();
+                if (selected != null && selected.equals(snapshot.selection())) {
                     if (!snapshot.selectionExists()) clearSelection();
-                    else if (getSelectedFile() != null) select(getSelectedFile(), snapshot.selectionDirectory());
+                    else applySelection(selected, snapshot.selectionDirectory());
                 }
             }
         }
@@ -525,11 +601,18 @@ public class FileTreeWidget extends SubScreenWidget {
             lastRefreshStarted = now;
             // No UI state is read or changed by the worker; only immutable snapshots cross threads.
             refreshTask = CompletableFuture.supplyAsync(() -> new Snapshot(
-                    scan(root, openDirectories, new HashSet<>()),
+                    root == null ? scanDrives(openDirectories) : scan(root, openDirectories, new HashSet<>()),
                     selection,
                     selection != null && selection.exists(),
                     selection != null && selection.isDirectory()));
         }
+    }
+
+    /** The node above the drives has no file, it is never shown itself. */
+    private static Node scanDrives(Set<File> openDirectories) {
+        List<Node> drives = new ArrayList<>();
+        for (File drive : File.listRoots()) drives.add(scan(drive, openDirectories, new HashSet<>()));
+        return new Node(null, true, true, List.copyOf(drives), null);
     }
 
     private static Node scan(File file, Set<File> openDirectories, Set<Path> ancestors) {
@@ -612,7 +695,7 @@ public class FileTreeWidget extends SubScreenWidget {
                         })
                         .withTooltips(prefixTooltips)));
         String name = node.file().getName();
-        Text label = Text.literal((name.isEmpty() ? node.file().getPath() : name) + (node.directory() ? "/" : ""))
+        Text label = Text.literal(name.isEmpty() ? node.file().getPath() : name + (node.directory() ? "/" : ""))
                 .formatted(node.directory() ? Formatting.YELLOW : Formatting.WHITE);
         if (node.error() != null) label = label.copy().append(Text.literal(" !").formatted(Formatting.RED));
         List<Text> tooltips = new ArrayList<>();
@@ -634,6 +717,82 @@ public class FileTreeWidget extends SubScreenWidget {
         rows.addDrawableChild(row);
         if (node.directory() && expanded.contains(node.file())) {
             for (Node child : node.children()) addNode(child, depth + 1, visibleFiles);
+        }
+    }
+
+    /** Covers the whole tree and takes all of its input until the deletion is confirmed or cancelled. */
+    private class DeleteConfirmWidget extends SubScreenWidget {
+        private static final int PANEL_HEIGHT = 68;
+        private final int panelY;
+
+        private DeleteConfirmWidget(File folder) {
+            super(0, 0, FileTreeWidget.this.width(), FileTreeWidget.this.height());
+            panelY = (height() - PANEL_HEIGHT) / 2;
+            int buttonWidth = (width() - 20) / 2;
+            addDrawableChild(factory.createText(
+                    () -> Text.translatable("widget.file.delete_confirm", folder.getName()),
+                    () -> List.of(Text.literal(folder.getPath())),
+                    8,
+                    panelY + 2,
+                    width() - 16,
+                    ROW_HEIGHT));
+            addDrawableChild(factory.createText(
+                    () -> Text.translatable("widget.file.delete_confirm_contents")
+                            .formatted(Formatting.RED),
+                    List::of,
+                    8,
+                    panelY + 22,
+                    width() - 16,
+                    ROW_HEIGHT));
+            addDrawableChild(factory.createExecuteButton(
+                    "widget.file.delete",
+                    ButtonAction.run(() -> {
+                        close();
+                        deleteSelected(folder);
+                    }),
+                    8,
+                    panelY + 44,
+                    buttonWidth,
+                    20));
+            addDrawableChild(factory.createExecuteButton(
+                    "gui.cancel", ButtonAction.run(this::close), buttonWidth + 12, panelY + 44, buttonWidth, 20));
+        }
+
+        private void close() {
+            confirmation.setContentDelegate(null);
+        }
+
+        @Override
+        public void renderInDefaultMatrix(
+                VDrawContext context, int mouseX, int mouseY, float delta, boolean disableSelect) {
+            context.fill(0, 0, width(), height(), 0xB0000000);
+            context.fill(4, panelY, width() - 4, panelY + PANEL_HEIGHT, 0xFF202020);
+            super.renderInDefaultMatrix(context, mouseX, mouseY, delta, disableSelect);
+        }
+
+        @Override
+        public boolean isOver(double mouseX, double mouseY) {
+            return mouseX >= 0 && mouseY >= 0 && mouseX < width() && mouseY < height();
+        }
+
+        @Override
+        public boolean onMouseClicked(double mouseX, double mouseY, int button) {
+            return super.onMouseClicked(mouseX, mouseY, button) || isOver(mouseX, mouseY);
+        }
+
+        @Override
+        public boolean onMouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+            return isOver(mouseX, mouseY);
+        }
+
+        @Override
+        public boolean onKeyPressed(int keyCode, int scanCode, int modifiers) {
+            return true;
+        }
+
+        @Override
+        public boolean onCharTyped(char chr, int modifiers) {
+            return true;
         }
     }
 
